@@ -51,13 +51,13 @@ trait ScopeOrmTrait
         return $em;
     }
 
-    private function sqliteScopeRegistry(bool $tenancy = true): ScopeManagerRegistry
+    private function sqliteScopeRegistry(bool $tenancy = true, ?Connection $spy = null): ScopeManagerRegistry
     {
         if (!extension_loaded('pdo_sqlite')) {
             self::markTestSkipped('pdo_sqlite is required.');
         }
 
-        $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $this->scopeConfiguration());
+        $connection = $spy ?? DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $this->scopeConfiguration());
         $registry   = new ScopeManagerRegistry($connection, fn (Connection $connection): EntityManagerInterface => $this->scopeManager($connection, $tenancy));
         $this->createScopeSchema($this->scopeEntityManager($registry));
 

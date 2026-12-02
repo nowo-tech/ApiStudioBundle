@@ -17,6 +17,7 @@ use Nowo\ApiStudioBundle\Repository\ApiEnvironmentRepository;
 use Nowo\ApiStudioBundle\Repository\ApiServiceRepository;
 use Nowo\ApiStudioBundle\Repository\ApiWorkspaceRepository;
 use Nowo\ApiStudioBundle\Security\ApiStudioAction;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Service\ImportExport\EnvironmentVariableExporter;
 use Nowo\ApiStudioBundle\Service\ImportExport\EnvironmentVariableImporter;
 use Nowo\ApiStudioBundle\Service\ImportExport\OpenApiExporter;
@@ -51,6 +52,8 @@ final class ImportExportController extends AbstractController
         private readonly EnvironmentVariableExporter $variableExporter,
         private readonly TranslatorInterface $translator,
         private readonly ?RemoteDialogResponder $remoteDialog = null,
+        /** 1.26.0 (audit ZHQ-I2): the importers count services through it; READ COMMITTED only when it asks checks. */
+        private readonly ?ApiStudioLimitGuard $limits = null,
     ) {
     }
 
@@ -242,7 +245,7 @@ final class ImportExportController extends AbstractController
             // transaction under the workspace, service and environment locks, so concurrent imports and edits never
             // insert duplicates.
             try {
-                $result = WorkspaceImportUnit::run($this->entityManager, $workspace, $service, static fn (): ImportResult => $importer($form));
+                $result = WorkspaceImportUnit::run($this->entityManager, $workspace, $service, static fn (): ImportResult => $importer($form), $this->limits?->asksChecks() === true);
                 $this->resourceChanged(ApiStudioResourceChangedEvent::TYPE_WORKSPACE, $workspace->getId(), $workspace->getId(), ApiStudioResourceChangedEvent::ACTION_IMPORTED);
                 $this->addFlash('success', $this->translator->trans('flash.imported', [
                     '%services%'          => $result->servicesCreated,

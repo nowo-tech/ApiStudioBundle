@@ -10,7 +10,7 @@ use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 
 /**
  * Audit ZHO-L1 (1.26.0): on MySQL / MariaDB the write units that may count a tenant's services
- * ({@see TenantServiceCounter}: New service, the seeder, the demo seed, the tenant and scope moves) start
+ * ({@see TenantServiceCounter}: New service, the imports, the seeder, the demo seed, the tenant and scope moves) start
  * their own transaction at READ COMMITTED. InnoDB then takes no gap locks for the counter's locking reads, so they lock
  * the counted tenant's rows only and never make another tenant's insert wait; the count still sees every row committed
  * before the counter's locks were granted. REPEATABLE READ cannot give both: a plain read there may come from an older

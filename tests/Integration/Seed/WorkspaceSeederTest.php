@@ -6,6 +6,7 @@ namespace Nowo\ApiStudioBundle\Tests\Integration\Seed;
 
 use ArrayObject;
 use Doctrine\DBAL\Driver\PDO\Exception as PdoDriverException;
+use Doctrine\DBAL\Driver\PDO\SQLite\Driver as SqliteDriver;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\PrePersistEventArgs;
@@ -34,6 +35,7 @@ use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
 use Nowo\ApiStudioBundle\Tests\Support\InMemoryLogger;
 use Nowo\ApiStudioBundle\Tests\Support\LimitCheckRecorder;
+use Nowo\ApiStudioBundle\Tests\Support\MysqlSpyConnection;
 use Nowo\ApiStudioBundle\Tests\Support\ScopeManagerRegistry;
 use Nowo\ApiStudioBundle\Tests\Support\ScopeOrmTrait;
 use Nowo\TransactionContract\TransientStorageFailure;
@@ -132,6 +134,18 @@ final class WorkspaceSeederTest extends TestCase
         self::assertStringNotContainsString('vault/core', $logged);
         self::assertStringNotContainsString('api.example.test', $logged);
         self::assertStringContainsString('workspace seeded', $logged);
+    }
+
+    public function testReadCommittedIsAskedOnlyWhenACheckDispatcherIsWired(): void
+    {
+        foreach ([false => 0, true => 1] as $wired => $sets) {
+            $spy            = new MysqlSpyConnection(['driver' => 'pdo_sqlite', 'memory' => true], new SqliteDriver(), $this->scopeConfiguration());
+            $this->registry = $this->sqliteScopeRegistry(true, $spy);
+            $seeder         = new WorkspaceSeeder($this->registry, null, true, true, true, $this->dispatcher, $this->logger, backoffMicroseconds: 1, limits: $wired ? new ApiStudioLimitGuard(new EventDispatcher()) : null);
+            $seeder->seed($this->seed());
+
+            self::assertSame($sets, $spy->readCommittedSets);
+        }
     }
 
     public function testAnUpdateChangesWhatTheSeedListsAndKeepsEverythingElse(): void

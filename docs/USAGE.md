@@ -769,7 +769,7 @@ workspaces. There two creates in two workspaces of one tenant may instead deadlo
 `CONFLICT_001` on a page, `isRetryable()` on an import; the seeder retries it) and nothing of it is written. Keep the
 listener fast (no remote call while it holds the count): the locks last until the write commits.
 
-**Other tenants never wait (audit ZHO-L1).** On MySQL / MariaDB the bundle's own write units (*New service*,
+**Other tenants never wait (audit ZHO-L1).** On MySQL / MariaDB the bundle's own write units (*New service*, the imports,
 the seeder, the demo seed, the tenant and scope moves) open their transaction at READ COMMITTED, only when a check
 dispatcher is wired (without one they keep your default isolation and send no extra statement)
 (`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`, that transaction only; the session's level is untouched). InnoDB then

@@ -102,7 +102,7 @@ only when a failure closed it), and the seeder refuses to start over pending cha
   check of an insert waits for the parent row), and the locking read sees every row committed before the locks were
   granted. A plain read could not be used under REPEATABLE READ: it may come from a snapshot older than the locks (a
   read earlier in the unit, e.g. the seeder's services collection) and miss a racing create.
-- **Audit ZHO-L1**: on MySQL / MariaDB the counting write units (*New service*, `WorkspaceSeeder`, the demo
+- **Audit ZHO-L1**: on MySQL / MariaDB the counting write units (*New service*, the imports, `WorkspaceSeeder`, the demo
   seed, `tenant:move`, `WorkspaceScopeMover`) open their own transaction, when a check dispatcher is wired (audit
   ZHQ-I2: without one they keep the host's default isolation and send no extra statement), at READ COMMITTED
   (`Doctrine\CountingUnitIsolation`: `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` right before the begin, that
@@ -257,7 +257,9 @@ answer say `CONFLICT_002` when the host or another bundle committed earlier in t
   imports into one workspace no longer insert duplicates.)
 - Imports lock the workspace's environments with a locking read on the `workspace_id` index: under REPEATABLE READ
   (MySQL default) its next-key locks can also make an environment create of the neighbouring workspace id wait until
-  the import commits. Imports never count services, so they keep the host's default isolation (1.26.0 changes nothing for them).
+  the import commits. Since 1.26.0 an import that opens its own transaction runs at READ COMMITTED on MySQL / MariaDB when a check dispatcher
+  is wired (see *Limit checks* below), so this remains only inside a transaction the host opened at REPEATABLE READ, with
+  `binlog_format=STATEMENT`, or with no check dispatcher.
 - A unique violation inside an import is answered as an import error (422), never retried: the locks leave only the
   file itself as its cause. A writer outside Api Studio's pages (your own SQL) that stores an endpoint translation or a
   folder of the same service meanwhile also gets the import a 422; importing again then merges.

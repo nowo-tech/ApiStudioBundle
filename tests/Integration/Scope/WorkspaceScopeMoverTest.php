@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\ApiStudioBundle\Tests\Integration\Scope;
 
+use Doctrine\DBAL\Driver\PDO\SQLite\Driver as SqliteDriver;
 use InvalidArgumentException;
 use LogicException;
 use Nowo\ApiStudioBundle\Entity\ApiService;
@@ -16,6 +17,7 @@ use Nowo\ApiStudioBundle\Scope\WorkspaceScopeMover;
 use Nowo\ApiStudioBundle\Scope\WorkspaceSlugTakenException;
 use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
+use Nowo\ApiStudioBundle\Tests\Support\MysqlSpyConnection;
 use Nowo\ApiStudioBundle\Tests\Support\ScopeManagerRegistry;
 use Nowo\ApiStudioBundle\Tests\Support\ScopeOrmTrait;
 use PHPUnit\Framework\TestCase;
@@ -51,6 +53,20 @@ final class WorkspaceScopeMoverTest extends TestCase
         $this->mover()->move($id, null);
         self::assertNull($this->reload($id)->getScope());
         self::assertSame(['project:alpha', null], [$this->events[1]->from, $this->events[1]->to]);
+    }
+
+    public function testReadCommittedIsAskedOnlyWhenACheckDispatcherIsWired(): void
+    {
+        foreach ([false => 0, true => 1] as $wired => $sets) {
+            $spy            = new MysqlSpyConnection(['driver' => 'pdo_sqlite', 'memory' => true], new SqliteDriver(), $this->scopeConfiguration());
+            $this->registry = $this->sqliteScopeRegistry(true, $spy);
+            $id             = $this->workspace('payments' . (int) $wired, null);
+
+            $mover = new WorkspaceScopeMover($this->registry, null, true, new EventDispatcher(), limits: $wired ? new ApiStudioLimitGuard(new EventDispatcher()) : null);
+            $mover->move($id, new WorkspaceScope('project:alpha'));
+
+            self::assertSame($sets, $spy->readCommittedSets);
+        }
     }
 
     public function testMovingToTheSameScopeChangesNothing(): void
