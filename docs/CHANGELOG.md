@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.26.0] - 2026-12-02](#1260---2026-12-02)
 - [[1.25.0] - 2026-11-27](#1250---2026-11-27)
 - [[1.24.0] - 2026-11-26](#1240---2026-11-26)
 - [[1.23.1] - 2026-11-26](#1231---2026-11-26)
@@ -79,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-12-02
+
 ### Added
 
 - **Limit check events (1.26.0, AS-LIMITS-1, Beacon spec 186 block C).** A host enforces its plan limits on every path that
@@ -141,6 +144,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PHP 8.6: `composer.json` allows PHP below 8.7 (was below 8.6). CI adds a forward-compatibility workflow with a
   PHP 8.6 cell and a Symfony 8.2 cell (stable Symfony 8.2.0).
 - Demo: Symfony 8.2.
+
+[1.26.0]: https://github.com/nowo-tech/ApiStudioBundle/releases/tag/v1.26.0
 
 ## [1.25.0] - 2026-11-27
 
