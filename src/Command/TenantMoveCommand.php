@@ -138,7 +138,7 @@ final class TenantMoveCommand extends Command
                     ->execute();
 
                 return $from;
-            });
+            }, $this->limits?->asksChecks() === true);
         } catch (UniqueConstraintViolationException) {
             // The database's own key is the last word (audit UA3-2): a look-alike tenant it compares equal already has the slug.
             $io->error(sprintf('The destination tenant already has a workspace with the slug "%s": rename one of them first.', $workspace->getSlug()));

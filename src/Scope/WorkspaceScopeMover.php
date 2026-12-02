@@ -54,8 +54,10 @@ final readonly class WorkspaceScopeMover
         $manager  = $managers->entityManager();
         $limits   = $this->limits;
         try {
-            // Audit ZHO-L1: READ COMMITTED on MySQL / MariaDB when the runner opens the transaction (no gap locks).
-            CountingUnitIsolation::beforeBegin($manager->getConnection());
+            // Audit ZHO-L1 / ZHQ-I2: READ COMMITTED (only when a limit check can count) on MySQL / MariaDB when the runner opens the transaction (no gap locks).
+            if ($limits?->asksChecks() === true) {
+                CountingUnitIsolation::beforeBegin($manager->getConnection());
+            }
             $change = DoctrineTransactionRunner::forHostEntityManager($manager, $this->registry, $managers->managerName(), 1, $this->logger)
                 ->run(static function () use ($manager, $workspaceId, $to, $limits): ?array {
                     $workspace = $manager->find(ApiWorkspace::class, $workspaceId, LockMode::PESSIMISTIC_WRITE);

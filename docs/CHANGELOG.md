@@ -108,9 +108,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     per tenant inside the write unit until the write commits (advisory lock on PostgreSQL, the tenant's workspace rows
     and a locking read of the services of exactly those workspaces elsewhere), so creates racing for the last free place
     never exceed the limit. The demo seed command now runs in one transaction too.
-  - On MySQL / MariaDB the bundle's write units that may count (*New service*, the imports, `WorkspaceSeeder`, the demo
-    seed, `tenant:move`, `WorkspaceScopeMover`) open their own transaction at READ COMMITTED (that transaction only;
-    never inside a transaction the host opened, never with `binlog_format=STATEMENT`): InnoDB takes no gap locks, so a
+  - On MySQL / MariaDB the bundle's write units that may count (*New service*, `WorkspaceSeeder`, the demo seed,
+    `tenant:move`, `WorkspaceScopeMover`) open their own transaction at READ COMMITTED, only when a check dispatcher is
+    wired (`ApiStudioLimitGuard::asksChecks()`; a host with no limit listener keeps its default isolation and sends no
+    extra statement, audit ZHQ-I2; the imports never count, so they keep the default too). That transaction only;
+    never inside a transaction the host opened, never with `binlog_format=STATEMENT`: InnoDB takes no gap locks, so a
     held count never makes another tenant's service or workspace insert wait (audit ZHO-L1; before, an insert into a
     workspace whose id fell between the counted tenant's ones waited until the commit or timed out).
   - `WorkspaceSeeder` asks the check before it changes the workspace entity, so a lock conflict there (two counting

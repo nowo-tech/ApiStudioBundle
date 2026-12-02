@@ -10,11 +10,13 @@ use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 
 /**
  * Audit ZHO-L1 (1.26.0): on MySQL / MariaDB the write units that may count a tenant's services
- * ({@see TenantServiceCounter}: New service, the imports, the seeder, the demo seed, the tenant and scope moves) start
+ * ({@see TenantServiceCounter}: New service, the seeder, the demo seed, the tenant and scope moves) start
  * their own transaction at READ COMMITTED. InnoDB then takes no gap locks for the counter's locking reads, so they lock
  * the counted tenant's rows only and never make another tenant's insert wait; the count still sees every row committed
  * before the counter's locks were granted. REPEATABLE READ cannot give both: a plain read there may come from an older
  * snapshot, and a locking read locks the gaps of the scanned indexes, which hold other tenants' keys too.
+ *
+ * Only asked when a check dispatcher is wired (`ApiStudioLimitGuard::asksChecks()`, audit ZHQ-I2).
  *
  * Called right before the unit's `beginTransaction()`: `SET TRANSACTION ISOLATION LEVEL …` without SESSION or GLOBAL
  * applies to the next transaction only, so the session's level is untouched. Changes nothing when a transaction is

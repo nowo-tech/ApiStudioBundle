@@ -113,8 +113,11 @@ final class ApiServiceController extends AbstractController
     {
         $created = false;
         try {
-            // Audit ZHO-L1: READ COMMITTED on MySQL / MariaDB when the save opens the transaction (no gap locks).
-            CountingUnitIsolation::beforeBegin($this->entityManager->getConnection());
+            // Audit ZHO-L1 / ZHQ-I2: READ COMMITTED on MySQL / MariaDB when the save opens the transaction (no gap
+            // locks), only when a limit check can count.
+            if ($this->limits?->asksChecks() === true) {
+                CountingUnitIsolation::beforeBegin($this->entityManager->getConnection());
+            }
             $created = $this->saveNew($form, function () use ($workspace, $service): void {
                 $this->entityManager->lock($workspace, LockMode::PESSIMISTIC_WRITE);
                 $this->limits?->checkServiceCreate($workspace, 1, ApiServiceCreateCheckEvent::SOURCE_NEW_SERVICE, $this->entityManager);

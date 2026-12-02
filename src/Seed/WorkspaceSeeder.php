@@ -93,9 +93,11 @@ final readonly class WorkspaceSeeder
             try {
                 // Looked up before the transaction: the lock below is then the first read of the transaction, so on
                 // MySQL / MariaDB (REPEATABLE READ in a host's transaction) the rows read after it are not older than
-                // the lock. Audit ZHO-L1: when the runner opens the transaction, READ COMMITTED (no gap locks).
+                // the lock. Audit ZHO-L1 / ZHQ-I2: when the runner opens the transaction and a limit check can count, READ COMMITTED (no gap locks).
                 $existing = $this->existingId($manager, $seed);
-                CountingUnitIsolation::beforeBegin($manager->getConnection());
+                if ($this->limits?->asksChecks() === true) {
+                    CountingUnitIsolation::beforeBegin($manager->getConnection());
+                }
                 $workspaceId = DoctrineTransactionRunner::forHostEntityManager($manager, $this->registry, $managers->managerName(), 1, $this->logger)
                     ->run(fn (): int => $this->apply($manager, $seed, $existing, $stats));
             } catch (UniqueConstraintViolationException|TransientStorageFailure $failure) {

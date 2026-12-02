@@ -68,7 +68,7 @@ final class DemoSeedService
             $this->seedGoogleTranslate($workspace);
             $this->seedCatastroSoap($workspace);
             $this->seedCatastroRest($workspace);
-        });
+        }, $this->limits?->asksChecks() === true);
     }
 
     /**

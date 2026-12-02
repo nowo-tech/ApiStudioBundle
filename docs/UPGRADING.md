@@ -122,10 +122,11 @@ the write unit. Moving a workspace to another tenant or scope is not a create: r
 may now throw `ApiStudioLimitDeniedException`, and `nowo:api-studio:tenant:move` may fail with the reason, when your
 listener refuses. Rebuild `api-tester.js` if you build your own copy.
 
-**MySQL / MariaDB: READ COMMITTED for the counting writes.** *New service*, the imports, `WorkspaceSeeder`, the demo seed,
-`tenant:move` and `WorkspaceScopeMover` now open their own transaction with
+**MySQL / MariaDB: READ COMMITTED for the counting writes, only when a check dispatcher is wired.** *New service*,
+`WorkspaceSeeder`, the demo seed, `tenant:move` and `WorkspaceScopeMover` now open their own transaction with
 `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` (that transaction only; your session's level is untouched), so the
-locked `serviceCount()` never makes another tenant wait. Nothing changes when they run inside a transaction you opened
+locked `serviceCount()` never makes another tenant wait. A host with no limit listener (no event dispatcher wired to the
+bundle's limit guard) keeps its default isolation and gets no extra round trip. Nothing changes when they run inside a transaction you opened
 (its isolation level stays yours) or when the server logs statements (`binlog_format=STATEMENT`). A host listener that
 runs inside these units (the check events, Doctrine listeners of their flush) sees rows committed by others since its
 previous statement, as on PostgreSQL. Keep check listeners fast: the count's locks last until the write commits.

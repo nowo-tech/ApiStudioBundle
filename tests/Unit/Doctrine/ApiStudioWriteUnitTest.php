@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\ApiStudioBundle\Tests\Unit\Doctrine;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Nowo\ApiStudioBundle\Doctrine\ApiStudioWriteUnit;
 use PHPUnit\Framework\TestCase;
@@ -32,6 +33,22 @@ final class ApiStudioWriteUnitTest extends TestCase
 
         $result = new stdClass();
         self::assertSame($result, ApiStudioWriteUnit::run($manager, static fn (): stdClass => $result));
+    }
+
+    public function testReadCommittedIsAskedOnlyWhenTheCallerCanCount(): void
+    {
+        foreach ([true => 1, false => 0] as $readCommitted => $times) {
+            $connection = $this->createMock(Connection::class);
+            $connection->method('getTransactionNestingLevel')->willReturn(0);
+            $connection->method('isTransactionActive')->willReturn(false);
+            $connection->method('getDatabasePlatform')->willReturn(new MySQLPlatform());
+            $connection->method('fetchOne')->willReturn('ROW');
+            $connection->expects(self::exactly($times))->method('executeStatement')->with('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+            $manager = $this->createStub(EntityManagerInterface::class);
+            $manager->method('getConnection')->willReturn($connection);
+
+            ApiStudioWriteUnit::run($manager, static fn (): int => 1, (bool) $readCommitted);
+        }
     }
 
     public function testAFailureRollsBackOnlyItsOwnLevelsAndRethrows(): void

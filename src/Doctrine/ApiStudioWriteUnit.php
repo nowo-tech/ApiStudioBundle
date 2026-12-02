@@ -24,15 +24,19 @@ final class ApiStudioWriteUnit
      * @template T
      *
      * @param callable(): T $write
+     * @param bool $readCommitted true when the write may count (limit checks asked): see {@see CountingUnitIsolation}
      *
      * @return T
      */
-    public static function run(EntityManagerInterface $manager, callable $write): mixed
+    public static function run(EntityManagerInterface $manager, callable $write, bool $readCommitted = false): mixed
     {
         $connection = $manager->getConnection();
         $level      = $connection->getTransactionNestingLevel();
-        // Audit ZHO-L1: READ COMMITTED on MySQL / MariaDB when this unit opens the transaction (no gap locks).
-        CountingUnitIsolation::beforeBegin($connection);
+        // Audit ZHO-L1 / ZHQ-I2: READ COMMITTED on MySQL / MariaDB when this unit opens the transaction (no gap locks),
+        // only when the caller can count (a check dispatcher is wired); otherwise the host's default isolation stays.
+        if ($readCommitted) {
+            CountingUnitIsolation::beforeBegin($connection);
+        }
         $connection->beginTransaction();
         try {
             $result = $write();
