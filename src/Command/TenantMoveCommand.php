@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace Nowo\ApiStudioBundle\Command;
 
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
 use Doctrine\Persistence\ManagerRegistry;
 use InvalidArgumentException;
+use Nowo\ApiStudioBundle\Doctrine\ApiStudioWriteUnit;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
+use Nowo\ApiStudioBundle\Event\ApiWorkspaceMoveCheckEvent;
 use Nowo\ApiStudioBundle\Event\ApiWorkspaceMovedEvent;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenantContext;
 use RuntimeException;
@@ -28,7 +33,8 @@ use function sprintf;
 
 /**
  * Moves a workspace (with everything under it) to another tenant: CLI only, never from the UI. Refused when the
- * destination tenant already has the workspace's slug. `--dry-run` reports without writing.
+ * destination tenant already has the workspace's slug, or when a listener of ApiWorkspaceMoveCheckEvent refuses it
+ * (1.26.0, asked inside the move's write unit). `--dry-run` reports without writing and asks nothing.
  */
 #[AsCommand(
     name: 'nowo:api-studio:tenant:move',
@@ -42,6 +48,8 @@ final class TenantMoveCommand extends Command
         private readonly ManagerRegistry $registry,
         private readonly ApiStudioTenantContext $tenantContext,
         private readonly ?EventDispatcherInterface $eventDispatcher = null,
+        /** 1.26.0 (Beacon Q3): ApiWorkspaceMoveCheckEvent inside the move's write unit; null = no check. */
+        private readonly ?ApiStudioLimitGuard $limits = null,
     ) {
         parent::__construct();
     }
@@ -102,21 +110,31 @@ final class TenantMoveCommand extends Command
             return Command::SUCCESS;
         }
 
-        // DQL UPDATE: an entity refuses to change tenant (ApiWorkspace::assignTenant()).
+        // 1.26.0 (Beacon Q3): one write unit — the workspace row locked, ApiWorkspaceMoveCheckEvent asked (its
+        // serviceCount() locks the destination tenant until the commit), then the move.
         try {
-            $manager->createQueryBuilder()
-                ->update(ApiWorkspace::class, 'w')
-                ->set('w.tenantType', ':type')
-                ->set('w.tenantId', ':id')
-                ->where('w.id = :workspace')
-                ->setParameter('type', $to->type)
-                ->setParameter('id', $to->id)
-                ->setParameter('workspace', (int) $workspace->getId())
-                ->getQuery()
-                ->execute();
+            ApiStudioWriteUnit::run($manager, function () use ($manager, $workspace, $to): void {
+                $manager->lock($workspace, LockMode::PESSIMISTIC_WRITE);
+                $this->limits?->checkWorkspaceMove($workspace, $to, $workspace->getScope()?->value, ApiWorkspaceMoveCheckEvent::SOURCE_TENANT_MOVE, $manager);
+                // DQL UPDATE: an entity refuses to change tenant (ApiWorkspace::assignTenant()).
+                $manager->createQueryBuilder()
+                    ->update(ApiWorkspace::class, 'w')
+                    ->set('w.tenantType', ':type')
+                    ->set('w.tenantId', ':id')
+                    ->where('w.id = :workspace')
+                    ->setParameter('type', $to->type)
+                    ->setParameter('id', $to->id)
+                    ->setParameter('workspace', (int) $workspace->getId())
+                    ->getQuery()
+                    ->execute();
+            });
         } catch (UniqueConstraintViolationException) {
             // The database's own key is the last word (audit UA3-2): a look-alike tenant it compares equal already has the slug.
             $io->error(sprintf('The destination tenant already has a workspace with the slug "%s": rename one of them first.', $workspace->getSlug()));
+
+            return Command::FAILURE;
+        } catch (ApiStudioLimitDeniedException $denied) {
+            $io->error(sprintf('%s (%s) Nothing was moved.', $denied->getMessage(), $denied->reason));
 
             return Command::FAILURE;
         }

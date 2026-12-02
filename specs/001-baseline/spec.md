@@ -119,17 +119,26 @@ Areas introduced by releases after the baseline review; each requirement names t
 
 ### Requirements added in 1.26 (limit checks, AS-LIMITS-1)
 
-- **FR-LIMIT-001** Plan limits without route lists: `ApiServiceCreateCheckEvent` is asked inside the write unit, before
-  the flush, by every path that adds a service (New service, workspace OpenAPI / Postman import, `WorkspaceSeeder`,
-  `nowo:api-studio:seed-demo`; a write that adds none asks nothing), and `ApiRequestRunCheckEvent` before every request
+- **FR-LIMIT-001** Plan limits without route lists: `ApiServiceCreateCheckEvent` is asked by every path that adds a
+  service (a write that adds none asks nothing): inside the write unit (one transaction, the workspace row locked first),
+  before the flush, by New service, the workspace OpenAPI / Postman import and `WorkspaceSeeder`; in one transaction,
+  before anything is written or removed, by `nowo:api-studio:seed-demo`. Its lazy `serviceCount()` counts the tenant's
+  services (every scope) locked per tenant until the write commits (advisory lock on PostgreSQL, tenant workspace rows
+  + locking read elsewhere), so racing creates never exceed a limit (Beacon Q4). `ApiWorkspaceMoveCheckEvent` (Beacon
+  Q3) is asked by `tenant:move` and `WorkspaceScopeMover` inside the move's write unit, row locked, before anything
+  moves (source / target tenant and scope, moved services, actor, source, target `serviceCount()`); a refusal moves
+  nothing (the command fails with the reason, the mover throws `ApiStudioLimitDeniedException`). And `ApiRequestRunCheckEvent` before every request
   the studio sends (console, browser `pm.sendRequest`, server runner `pm.sendRequest` of a run with a target), after
   authorisation and validation and before any host secret is resolved. `deny(code)` refuses: nothing written or sent;
-  pages answer 422 with the translated message, the JSON routes 403 `{error, code}`, the seed API and the runner get
-  `ApiStudioLimitDeniedException` / an error. Ids and scalars only. No listener: no limit.
+  pages answer 422 with the translated message, the JSON routes 403 `{error, code}`, the seed API throws
+  `ApiStudioLimitDeniedException`, the server runner does not throw: it hands the script `{error: 'pm.sendRequest: …'}`.
+  A refused New service is never attached to the workspace (no later flush writes it). A server run without a target is
+  not checked (a `notice` once per run). Moves are not creates (they ask the move check only).
+  A refused workspace import is a 422 page with the error flash, no redirect (Beacon Q1). Ids and scalars only. No listener: no limit. Audit ZHM folded.
 
 ## Success Criteria
 
-- **SC-001**: **312/312** production files under `src/` mapped in [`code-inventory.md`](code-inventory.md) (audited 2026-12-02, 1.26.0; `find src -type f ! -name '*.test.ts' | wc -l`).
+- **SC-001**: **315/315** production files under `src/` mapped in [`code-inventory.md`](code-inventory.md) (audited 2026-12-02, 1.26.0; `find src -type f ! -name '*.test.ts' | wc -l`).
 - **SC-002**: Config matches `Configuration.php` and [`docs/CONFIGURATION.md`](../../docs/CONFIGURATION.md).
 - **SC-003**: PHPUnit + PHPStan pass; PHP line coverage ≥ 99% of every `src/` class (CI gate, REQ-TEST-003); page contract test green; Playwright happy path in the demo.
 

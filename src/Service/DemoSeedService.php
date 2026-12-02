@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\ApiStudioBundle\Service;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Nowo\ApiStudioBundle\Doctrine\ApiStudioWriteUnit;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
 use Nowo\ApiStudioBundle\Entity\ApiEndpointTranslation;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironment;
@@ -47,26 +48,27 @@ final class DemoSeedService
      */
     public function seed(bool $fresh = false): void
     {
-        $this->checkServiceLimit($fresh);
-        if ($fresh) {
-            // With tenancy only the current tenant's workspaces are removed.
-            foreach ($this->workspaceRepository->findBy($this->tenantCriteria()) as $existing) {
-                $this->entityManager->remove($existing);
+        // 1.26.0: one write unit, so the limit check (and its locked serviceCount()) runs inside it.
+        ApiStudioWriteUnit::run($this->entityManager, function () use ($fresh): void {
+            $this->checkServiceLimit($fresh);
+            if ($fresh) {
+                // With tenancy only the current tenant's workspaces are removed.
+                foreach ($this->workspaceRepository->findBy($this->tenantCriteria()) as $existing) {
+                    $this->entityManager->remove($existing);
+                }
+
+                $this->entityManager->flush();
             }
 
-            $this->entityManager->flush();
-        }
+            $workspace = $this->ensureReferenceWorkspace();
+            $this->ensureEnvironments($workspace);
 
-        $workspace = $this->ensureReferenceWorkspace();
-        $this->ensureEnvironments($workspace);
-
-        $this->seedJsonPlaceholder($workspace);
-        $this->seedLinkedIn($workspace);
-        $this->seedGoogleTranslate($workspace);
-        $this->seedCatastroSoap($workspace);
-        $this->seedCatastroRest($workspace);
-
-        $this->entityManager->flush();
+            $this->seedJsonPlaceholder($workspace);
+            $this->seedLinkedIn($workspace);
+            $this->seedGoogleTranslate($workspace);
+            $this->seedCatastroSoap($workspace);
+            $this->seedCatastroRest($workspace);
+        });
     }
 
     /**
@@ -85,7 +87,7 @@ final class DemoSeedService
             $missing += $workspace instanceof ApiWorkspace && $this->serviceRepository->findOneBy(['workspace' => $workspace, 'slug' => $slug]) instanceof ApiService ? 0 : 1;
         }
         $tenant = $this->tenantContext?->current() ?? ApiStudioTenant::instance();
-        $this->limits->checkServiceCreateFor($workspace?->getId(), $tenant, null, $missing, ApiServiceCreateCheckEvent::SOURCE_DEMO_SEED);
+        $this->limits->checkServiceCreateFor($workspace?->getId(), $tenant, null, $missing, ApiServiceCreateCheckEvent::SOURCE_DEMO_SEED, $this->entityManager);
     }
 
     private function ensureReferenceWorkspace(): ApiWorkspace

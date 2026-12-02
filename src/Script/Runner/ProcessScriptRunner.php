@@ -9,6 +9,7 @@ use Nowo\ApiStudioBundle\Event\ApiRequestRunCheckEvent;
 use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Script\ScriptRequestSender;
 use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
+use Psr\Log\LoggerInterface;
 
 use function array_filter;
 use function array_is_list;
@@ -82,6 +83,8 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
         private readonly int $pollMicroseconds = 1000,
         /** 1.26.0 (AS-LIMITS-1): ApiRequestRunCheckEvent before each pm.sendRequest of a run with a target. */
         private readonly ?ApiStudioLimitGuard $limits = null,
+        /** 1.26.0 (audit ZHM-I1): a notice when a run without a target skips the run check. */
+        private readonly ?LoggerInterface $logger = null,
     ) {
         if ($command === []) {
             throw new InvalidArgumentException('scripts.server_runner.command cannot be empty.');
@@ -134,6 +137,8 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
         $buffer    = '';
         $budget    = $limits->sendRequests;
         $pending   = $this->encode($this->runMessage($request, $nonce));
+        // Audit ZHM-I1: a run without a target cannot be checked; said once, at its first pm.sendRequest.
+        $unchecked = !$request->target instanceof ScriptRunTarget && $this->limits instanceof ApiStudioLimitGuard && $this->limits->asksChecks();
 
         while (true) {
             $status = proc_get_status($process);
@@ -170,6 +175,10 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
                     return $this->result($request, $message);
                 }
                 if (($message['kind'] ?? null) === 'sendRequest' && is_int($message['id'] ?? null)) {
+                    if ($unchecked) {
+                        $unchecked = false;
+                        $this->logger?->notice('Api Studio server script run without a ScriptRunRequest target: its pm.sendRequest calls skip ApiRequestRunCheckEvent (pass a target to enforce run limits).');
+                    }
                     $pending .= $this->encode($this->sendResult($message, $nonce, $budget, $deadline, $request->target));
                     // A pm.sendRequest call may use up the run's time: stop as soon as it has.
                     if (hrtime(true) > $deadline) {

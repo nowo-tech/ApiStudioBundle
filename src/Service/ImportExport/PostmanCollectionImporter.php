@@ -71,7 +71,7 @@ final class PostmanCollectionImporter
         // 1.26.0: a collection becomes one new service unless it is imported into an existing one; asked before anything
         // of it (collection variables included) is built or persisted.
         if (!$targetService instanceof ApiService) {
-            $this->limits?->checkServiceCreate($workspace, 1, ApiServiceCreateCheckEvent::SOURCE_IMPORT_POSTMAN);
+            $this->limits?->checkServiceCreate($workspace, 1, ApiServiceCreateCheckEvent::SOURCE_IMPORT_POSTMAN, $this->entityManager);
         }
 
         $result = new ImportResult();

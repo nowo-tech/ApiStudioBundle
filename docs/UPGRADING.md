@@ -113,8 +113,14 @@ composer update nowo-tech/api-studio-bundle
 `ApiServiceCreateCheckEvent` and `ApiRequestRunCheckEvent` instead and drop its route list: every entry point that adds a
 service or sends a request asks them, the seed API and the demo command included (see [USAGE](USAGE.md#limit-checks-126)).
 Without a listener nothing changes. A host calling `WorkspaceSeeder::seed()` may now get
-`ApiStudioLimitDeniedException` when its own listener refuses. A host running the server script runner passes
-`ScriptRunRequest::$target` to have each `pm.sendRequest` checked. Rebuild `api-tester.js` if you build your own copy.
+`ApiStudioLimitDeniedException` when its own listener refuses. A host running the server script runner **must** pass
+`ScriptRunRequest::$target` for its limits to apply to `pm.sendRequest` (a refused call hands the script
+`{error: ...}`; a run without a target is not checked and logs a `notice` once per run). Compare
+`$event->serviceCount() + $event->count` with your limit instead of counting yourself: it is locked per tenant inside
+the write unit. Moving a workspace to another tenant or scope is not a create: refuse it on the new
+`ApiWorkspaceMoveCheckEvent` (`serviceCount()` of the target tenant + `movedServices`). `WorkspaceScopeMover::move()`
+may now throw `ApiStudioLimitDeniedException`, and `nowo:api-studio:tenant:move` may fail with the reason, when your
+listener refuses. Rebuild `api-tester.js` if you build your own copy.
 
 ## To 1.25.0
 

@@ -175,6 +175,7 @@ import.error: Import failed. Check file format and try again.
 import.error.busy: 'Someone else is changing this workspace: try again in a moment.'
 limit.service_create_denied: 'This service was not created: a limit of your account was reached. Nothing was saved.'
 limit.request_run_denied: 'This request was not sent: a limit of your account was reached.'
+limit.workspace_move_denied: 'This workspace was not moved: a limit of the account was reached. Nothing was changed.'
 import.openapi.title: Import OpenAPI / Swagger
 import.openapi.service_title: Import OpenAPI into service
 import.openapi.service_short: Import OpenAPI

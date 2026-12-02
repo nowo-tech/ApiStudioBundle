@@ -66,7 +66,7 @@ final class OpenApiImporter
         // 1.26.0: a document becomes one new service unless it is imported into an existing one; asked before anything
         // of it is built or persisted.
         if (!$targetService instanceof ApiService) {
-            $this->limits?->checkServiceCreate($workspace, 1, ApiServiceCreateCheckEvent::SOURCE_IMPORT_OPENAPI);
+            $this->limits?->checkServiceCreate($workspace, 1, ApiServiceCreateCheckEvent::SOURCE_IMPORT_OPENAPI, $this->entityManager);
         }
 
         return isset($data['swagger'])

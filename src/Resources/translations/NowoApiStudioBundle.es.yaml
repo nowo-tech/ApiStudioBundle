@@ -175,6 +175,7 @@ import.error: Error al importar. Revisa el formato del archivo.
 import.error.busy: 'Otra persona está cambiando este espacio de trabajo: inténtalo de nuevo en un momento.'
 limit.service_create_denied: 'No se ha creado el servicio: se ha alcanzado un límite de tu cuenta. No se ha guardado nada.'
 limit.request_run_denied: 'No se ha enviado la petición: se ha alcanzado un límite de tu cuenta.'
+limit.workspace_move_denied: 'No se ha movido el espacio de trabajo: se ha alcanzado un límite de la cuenta. No se ha cambiado nada.'
 import.openapi.title: Importar OpenAPI / Swagger
 import.openapi.service_title: Importar OpenAPI al servicio
 import.openapi.service_short: Importar OpenAPI

@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace Nowo\ApiStudioBundle\Service;
 
+use Closure;
+use Doctrine\ORM\EntityManagerInterface;
+use Nowo\ApiStudioBundle\Doctrine\TenantServiceCounter;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
 use Nowo\ApiStudioBundle\Event\ApiRequestRunCheckEvent;
 use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
 use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
+use Nowo\ApiStudioBundle\Event\ApiWorkspaceMoveCheckEvent;
 use Nowo\ApiStudioBundle\Script\Runner\ScriptRunTarget;
 use Nowo\ApiStudioBundle\Security\ApiStudioAuthorization;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
@@ -29,13 +33,23 @@ final readonly class ApiStudioLimitGuard
     }
 
     /**
-     * Asks {@see ApiServiceCreateCheckEvent} for `$count` new services in `$workspace` (nothing asked for 0).
+     * Whether the checks are asked at all (an event dispatcher is wired); false = no limit.
+     */
+    public function asksChecks(): bool
+    {
+        return $this->dispatcher instanceof EventDispatcherInterface;
+    }
+
+    /**
+     * Asks {@see ApiServiceCreateCheckEvent} for `$count` new services in `$workspace` (nothing asked for 0). Call it
+     * inside the write unit with its entity manager: the event's `serviceCount()` counts and locks through it (without
+     * one, `serviceCount()` throws).
      *
      * @throws ApiStudioLimitDeniedException when a listener refuses
      */
-    public function checkServiceCreate(ApiWorkspace $workspace, int $count, string $source): void
+    public function checkServiceCreate(ApiWorkspace $workspace, int $count, string $source, ?EntityManagerInterface $manager = null): void
     {
-        $this->checkServiceCreateFor($workspace->getId(), $workspace->getTenant(), $workspace->getScope()?->value, $count, $source);
+        $this->checkServiceCreateFor($workspace->getId(), $workspace->getTenant(), $workspace->getScope()?->value, $count, $source, $manager);
     }
 
     /**
@@ -43,18 +57,56 @@ final readonly class ApiStudioLimitGuard
      *
      * @throws ApiStudioLimitDeniedException when a listener refuses
      */
-    public function checkServiceCreateFor(?int $workspaceId, ApiStudioTenant $tenant, ?string $scope, int $count, string $source): void
+    public function checkServiceCreateFor(?int $workspaceId, ApiStudioTenant $tenant, ?string $scope, int $count, string $source, ?EntityManagerInterface $manager = null): void
     {
         if ($count <= 0 || !$this->dispatcher instanceof EventDispatcherInterface) {
             return;
         }
 
-        $event = new ApiServiceCreateCheckEvent($workspaceId, $tenant, $count, $source, $this->authorization?->actorId(), $scope);
+        $event = new ApiServiceCreateCheckEvent($workspaceId, $tenant, $count, $source, $this->authorization?->actorId(), $scope, self::counter($manager, $tenant));
         $this->dispatcher->dispatch($event);
         $reason = $event->getReason();
         if ($reason !== null) {
             throw new ApiStudioLimitDeniedException(ApiStudioLimitDeniedException::CHECK_SERVICE_CREATE, $reason);
         }
+    }
+
+    /**
+     * Asks {@see ApiWorkspaceMoveCheckEvent} before `$workspace` moves to `$toTenant` / `$toScope` (1.26.0, Beacon Q3).
+     * Call it inside the move's write unit, after the workspace row is locked, with that unit's entity manager.
+     *
+     * @throws ApiStudioLimitDeniedException when a listener refuses
+     */
+    public function checkWorkspaceMove(ApiWorkspace $workspace, ApiStudioTenant $toTenant, ?string $toScope, string $source, EntityManagerInterface $manager): void
+    {
+        if (!$this->dispatcher instanceof EventDispatcherInterface) {
+            return;
+        }
+
+        $event = new ApiWorkspaceMoveCheckEvent(
+            (int) $workspace->getId(),
+            $workspace->getTenant(),
+            $toTenant,
+            $workspace->getScope()?->value,
+            $toScope,
+            $workspace->getServices()->count(),
+            $source,
+            $this->authorization?->actorId(),
+            self::counter($manager, $toTenant),
+        );
+        $this->dispatcher->dispatch($event);
+        $reason = $event->getReason();
+        if ($reason !== null) {
+            throw new ApiStudioLimitDeniedException(ApiStudioLimitDeniedException::CHECK_WORKSPACE_MOVE, $reason);
+        }
+    }
+
+    /**
+     * @return (Closure(): int)|null
+     */
+    private static function counter(?EntityManagerInterface $manager, ApiStudioTenant $tenant): ?Closure
+    {
+        return $manager instanceof EntityManagerInterface ? static fn (): int => TenantServiceCounter::count($manager, $tenant) : null;
     }
 
     /**

@@ -175,6 +175,7 @@ import.error: Import mislukt. Controleer het bestandsformaat en probeer opnieuw.
 import.error.busy: 'Iemand anders wijzigt deze werkruimte: probeer het zo opnieuw.'
 limit.service_create_denied: 'De service is niet aangemaakt: een limiet van je account is bereikt. Er is niets opgeslagen.'
 limit.request_run_denied: 'Het verzoek is niet verzonden: een limiet van je account is bereikt.'
+limit.workspace_move_denied: 'De werkruimte is niet verplaatst: een limiet van het account is bereikt. Er is niets gewijzigd.'
 import.openapi.title: OpenAPI / Swagger importeren
 import.openapi.service_title: OpenAPI importeren in service
 import.openapi.service_short: OpenAPI importeren

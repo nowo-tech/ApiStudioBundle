@@ -18,8 +18,10 @@ use Nowo\ApiStudioBundle\Script\ScriptRequestSender;
 use Nowo\ApiStudioBundle\Security\ExecutionUrlValidator;
 use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
+use Nowo\ApiStudioBundle\Tests\Support\InMemoryLogger;
 use Nowo\ApiStudioBundle\Tests\Support\LimitCheckRecorder;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LogLevel;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -34,6 +36,7 @@ use function memory_get_usage;
 use function preg_split;
 use function putenv;
 use function str_repeat;
+use function substr_count;
 use function trim;
 use function usleep;
 
@@ -169,7 +172,8 @@ final class ProcessScriptRunnerTest extends TestCase
 
             return new MockResponse('{}', ['http_code' => 201]);
         }), new ExecutionUrlValidator([]));
-        $runner = new ProcessScriptRunner([PHP_BINARY, self::FIXTURE, 'send', ProcessScriptRunner::MEMORY_PLACEHOLDER, ProcessScriptRunner::RUNNER_PLACEHOLDER], '/bundle/runner/api-script-runner.js', $sender, limits: new ApiStudioLimitGuard($dispatcher));
+        $logger = new InMemoryLogger();
+        $runner = new ProcessScriptRunner([PHP_BINARY, self::FIXTURE, 'send', ProcessScriptRunner::MEMORY_PLACEHOLDER, ProcessScriptRunner::RUNNER_PLACEHOLDER], '/bundle/runner/api-script-runner.js', $sender, limits: new ApiStudioLimitGuard($dispatcher), logger: $logger);
         $base   = $this->request(new ScriptRunLimits(timeMs: 20_000, sendRequests: 2));
         $target = new ScriptRunTarget(9, 5, 42, new ApiStudioTenant('organization', 'org-1'), 'u:runner');
 
@@ -180,10 +184,23 @@ final class ProcessScriptRunnerTest extends TestCase
         self::assertSame(2, $checks->count());
         $first = $checks->runCheck(0);
         self::assertSame([9, 5, 42, 'organization:org-1', 'u:runner', 'server_script'], [$first->endpointId, $first->serviceId, $first->workspaceId, $first->tenant->key(), $first->actorId, $first->source]);
+        $notices = static fn (): int => substr_count($logger->text(), 'without a ScriptRunRequest target');
+        self::assertSame(0, $notices(), 'a run with a target logs nothing');
 
         $untargeted = $runner->run($base);
         self::assertSame('code 201', $untargeted->logs[0]);
         self::assertSame(2, $checks->count(), 'a run without a target asks nothing');
+        // Audit ZHM-I1: said once per run (three pm.sendRequest calls), at notice level.
+        self::assertSame(1, $notices());
+        self::assertStringStartsWith(LogLevel::NOTICE . "\n", $logger->text());
+
+        $runner->run($base);
+        self::assertSame(2, $notices(), 'once per run, not once per worker');
+
+        // No event dispatcher: no check is asked at all, so nothing is said.
+        $unwired = new ProcessScriptRunner([PHP_BINARY, self::FIXTURE, 'send', ProcessScriptRunner::MEMORY_PLACEHOLDER, ProcessScriptRunner::RUNNER_PLACEHOLDER], '/bundle/runner/api-script-runner.js', $sender, limits: new ApiStudioLimitGuard(), logger: $logger);
+        $unwired->run($base);
+        self::assertSame(2, $notices());
     }
 
     public function testRunsDoNotAccumulateInAWorker(): void

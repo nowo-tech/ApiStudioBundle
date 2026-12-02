@@ -24,6 +24,9 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
+use function array_map;
+use function sort;
+
 /**
  * The demo seed is idempotent on a real database and --fresh rebuilds it from scratch.
  */
@@ -64,6 +67,25 @@ final class SeedDemoCommandTest extends TestCase
         $after = $workspaces->findOneBy(['slug' => 'demo']);
         self::assertInstanceOf(ApiWorkspace::class, $after);
         self::assertNotSame($oldId, $after->getId());
+    }
+
+    /**
+     * Audit ZHM-I3: DemoSeedService::SERVICE_SLUGS (what the limit check counts) is exactly the set of services the demo
+     * seeds, so a demo service added later cannot drift from the count.
+     */
+    public function testServiceSlugsAreTheSeededServices(): void
+    {
+        $em       = $this->createEntityManager();
+        $registry = $this->createRegistry($em);
+        $tester   = new CommandTester(new SeedDemoCommand(new DemoSeedService($em, new ApiWorkspaceRepository($registry), new ApiServiceRepository($registry))));
+
+        self::assertSame(Command::SUCCESS, $tester->execute([]));
+        $em->clear();
+        $seeded = array_map(static fn (ApiService $service): string => $service->getSlug(), (new ApiServiceRepository($registry))->findAll());
+        $listed = DemoSeedService::SERVICE_SLUGS;
+        sort($seeded);
+        sort($listed);
+        self::assertSame($listed, $seeded);
     }
 
     /**

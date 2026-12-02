@@ -723,6 +723,9 @@ Every event is dispatched through the Symfony event dispatcher (event name = cla
 | `ApiWorkspaceCreatedCommittedEvent` (1.12) | The same workspace, **after the commit** | `workspaceId`, `slug`, `tenant`, `actorId`; 1.17 `scope` |
 | `ApiWorkspaceDeletedEvent` | After a workspace was deleted | `workspaceId`, `tenant`; 1.17 `scope` |
 | `ApiWorkspaceMovedEvent` | `nowo:api-studio:tenant:move` moved a workspace | `workspaceId`, `from`, `to` |
+| `ApiServiceCreateCheckEvent` (1.26) | Before services are written, inside the write unit; vetoable ([Limit checks](#limit-checks-126)) | `workspaceId`, `tenant`, `count`, `source`, `actorId`, `scope`; `serviceCount()`, `deny()` |
+| `ApiRequestRunCheckEvent` (1.26) | Before a request is sent; vetoable ([Limit checks](#limit-checks-126)) | `endpointId`, `serviceId`, `workspaceId`, `tenant`, `actorId`, `source`; `deny()` |
+| `ApiWorkspaceMoveCheckEvent` (1.26) | Before a tenant move or a scope change, inside its write unit; vetoable ([Limit checks](#limit-checks-126)) | `workspaceId`, `fromTenant`, `toTenant`, `fromScope`, `toScope`, `movedServices`, `source`, `actorId`; `serviceCount()`, `deny()` |
 | `ApiWorkspaceSeededEvent` (1.17) | `WorkspaceSeeder` committed a seed | `workspaceId`, `tenant`, `scope`, `created` |
 | `ApiWorkspaceScopeChangedEvent` (1.17) | `WorkspaceScopeMover` committed a scope change | `workspaceId`, `tenant`, `from`, `to` (scope values, null = tenant level) |
 | `ApiStudioResourceChangedEvent` (1.12) | After a flushed create / update / delete / import of a workspace, service, endpoint (incl. its documentation), environment, the variables of an environment, or a request / response example | `resourceType`, `resourceId`, `workspaceId`, `action`, `actorId` |
@@ -738,23 +741,44 @@ indexes and anything that talks to another system.
 
 ### Limit checks (1.26)
 
-Two vetoable events let a host enforce its plan limits (services per tenant, runs per month, ...) on every path, without
-a list of routes (AS-LIMITS-1). Both carry ids and scalars only, and `deny(string $reason)` takes a short code
+Three vetoable events let a host enforce its plan limits (services per tenant, runs per month, ...) on every path,
+without a list of routes (AS-LIMITS-1). They carry ids and scalars only, and `deny(string $reason)` takes a short code
 (`[a-z0-9_.-]`, at most 64 characters) for logs and JSON answers; the pages show the bundle's translated message
-(`limit.service_create_denied`, `limit.request_run_denied`), never the code. Without a listener there is no limit.
+(`limit.service_create_denied`, `limit.request_run_denied`, `limit.workspace_move_denied`), never the code. Without a
+listener there is no limit.
 
 | Event | Asked by | Carries | A refusal |
 |-------|----------|---------|-----------|
 | `ApiServiceCreateCheckEvent` | *New service* (`source` `new_service`, `count` 1), workspace OpenAPI / Postman import (`import_openapi` / `import_postman`, 1 per document; an import **into** a service adds none and asks nothing), `WorkspaceSeeder::seed()` (`seed`, the services the seed adds; none: not asked), `nowo:api-studio:seed-demo` (`demo_seed`, the demo services missing) | `workspaceId` (null only for the demo's new workspace), `tenant`, `count`, `source`, `actorId`, `scope` | form again `422` + error flash; import page `422` + error flash; the seeder throws `ApiStudioLimitDeniedException` (rolled back, not retried); the command fails |
-| `ApiRequestRunCheckEvent` | console `execute` (`console`), browser `pm.sendRequest` (`script`), server runner `pm.sendRequest` of a run with `ScriptRunRequest::$target` (`server_script`) | `endpointId`, `serviceId`, `workspaceId`, `tenant`, `actorId`, `source` | nothing sent, no history row; JSON `403` `{"error": "<translated message>", "code": "<reason>"}`; the server runner hands the script an error |
+| `ApiWorkspaceMoveCheckEvent` | `nowo:api-studio:tenant:move` (`tenant_move`), `WorkspaceScopeMover::move()` (`scope_mover`), inside the move's write unit after the workspace row is locked, before anything moves (a `--dry-run` asks nothing) | `workspaceId`, `fromTenant`, `toTenant`, `fromScope`, `toScope`, `movedServices`, `source`, `actorId` | nothing moves; the command fails with the reason; the mover throws `ApiStudioLimitDeniedException` |
+| `ApiRequestRunCheckEvent` | console `execute` (`console`), browser `pm.sendRequest` (`script`), server runner `pm.sendRequest` of a run with `ScriptRunRequest::$target` (`server_script`) | `endpointId`, `serviceId`, `workspaceId`, `tenant`, `actorId`, `source` | nothing sent, no history row; JSON `403` `{"error": "<translated message>", "code": "<reason>"}`; the server runner hands the script `{error: 'pm.sendRequest: …'}` (it does not throw) |
 
-They are dispatched inside the write unit before the flush (service create) and after the request was authorised and
-validated, before any host secret is resolved (run): a `400` / `404` / `422` answer of the route comes first and asks
-nothing.
+`ApiServiceCreateCheckEvent` is dispatched inside the write unit, before the flush, for every source: one transaction
+that has locked the workspace row first (*New service*, the imports, the seed API; the demo command runs in one
+transaction too and asks before it writes or removes anything). A refusal rolls the unit back. A refused *New service*
+is never attached to the workspace, so no later flush of the request writes it.
+
+**`serviceCount()` (Beacon Q4).** `ApiServiceCreateCheckEvent::serviceCount()` returns the services the tenant stores now
+(every scope; without tenancy every service), before this write: compare `serviceCount() + $event->count` with the
+limit. `ApiWorkspaceMoveCheckEvent::serviceCount()` returns the target tenant's (for a tenant move compare
+`serviceCount() + $event->movedServices`; a scope change keeps the tenant). It is lazy (counted on the first call only)
+and locked per tenant inside the write unit until the write commits, so two creates in one tenant racing for the last
+free place are counted one after the other and never exceed the limit: a transaction-scoped advisory lock on PostgreSQL,
+the tenant's workspace rows (`FOR UPDATE`) plus a locking read on MySQL / MariaDB, where two creates in two workspaces of
+one tenant may instead deadlock and one fails with a lock conflict (409 `CONFLICT_001` on a page; nothing of it is
+written). The request's tenant SQL filter never narrows the count. Called on an event a host built itself without an
+entity manager, it throws `LogicException`. `ApiRequestRunCheckEvent` is
+dispatched after the request was authorised and validated, before any host secret is resolved: a `400` / `404` / `422`
+answer of the route comes first and asks nothing.
+
+Moves are not creates: `nowo:api-studio:tenant:move` and `WorkspaceScopeMover` ask `ApiWorkspaceMoveCheckEvent`, never
+`ApiServiceCreateCheckEvent`. A host that limits per tenant or scope refuses there, and keeps its own counters in step on
+`ApiWorkspaceMovedEvent` (tenant move) and `ApiWorkspaceScopeChangedEvent` (scope change).
 
 ```php
 use Nowo\ApiStudioBundle\Event\ApiRequestRunCheckEvent;
 use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiWorkspaceMoveCheckEvent;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 final class ApiStudioPlanLimits
@@ -764,7 +788,16 @@ final class ApiStudioPlanLimits
     #[AsEventListener]
     public function onServiceCreate(ApiServiceCreateCheckEvent $event): void
     {
-        if (!$this->limits->allowsServices($event->tenant->key(), $event->count)) {
+        if ($event->serviceCount() + $event->count > $this->limits->maxServices($event->tenant->key())) {
+            $event->deny('plan_limit');
+        }
+    }
+
+    #[AsEventListener]
+    public function onMove(ApiWorkspaceMoveCheckEvent $event): void
+    {
+        if (!$event->fromTenant->equals($event->toTenant)
+            && $event->serviceCount() + $event->movedServices > $this->limits->maxServices($event->toTenant->key())) {
             $event->deny('plan_limit');
         }
     }
@@ -779,7 +812,10 @@ final class ApiStudioPlanLimits
 }
 ```
 
-A server script run is checked when the host names its endpoint:
+A server script run is checked only when the host names its endpoint: **passing a target is required for limit
+enforcement** on the server runner. Without it every `pm.sendRequest` of the run skips `ApiRequestRunCheckEvent`, and the
+runner logs a `notice` once per run (when an event dispatcher is wired). A refused call is not sent; the script gets
+`{error: 'pm.sendRequest: …'}`.
 
 ```php
 use Nowo\ApiStudioBundle\Script\Runner\ScriptRunRequest;

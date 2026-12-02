@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Nowo\ApiStudioBundle\Tests\Unit\Service;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
 use Nowo\ApiStudioBundle\Entity\ApiService;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
 use Nowo\ApiStudioBundle\Event\ApiRequestRunCheckEvent;
 use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
 use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
+use Nowo\ApiStudioBundle\Event\ApiWorkspaceMoveCheckEvent;
 use Nowo\ApiStudioBundle\Scope\WorkspaceScope;
 use Nowo\ApiStudioBundle\Script\Runner\ScriptRunTarget;
 use Nowo\ApiStudioBundle\Security\ApiStudioAuthorization;
@@ -35,7 +37,8 @@ final class ApiStudioLimitGuardTest extends TestCase
         $guard->checkRequestRun($this->endpoint(), ApiRequestRunCheckEvent::SOURCE_CONSOLE);
         $guard->checkRequestRunFor(new ScriptRunTarget(1, null, null, ApiStudioTenant::instance()), ApiRequestRunCheckEvent::SOURCE_SERVER_SCRIPT);
 
-        $this->expectNotToPerformAssertions();
+        self::assertFalse($guard->asksChecks());
+        self::assertTrue((new ApiStudioLimitGuard(new EventDispatcher()))->asksChecks());
     }
 
     public function testServiceCreateIsAskedWithTheWorkspaceIdsAndTheActor(): void
@@ -115,6 +118,41 @@ final class ApiStudioLimitGuardTest extends TestCase
             self::assertSame(ApiStudioLimitDeniedException::CHECK_REQUEST_RUN, $denied->check);
             self::assertSame('runs_exhausted', $denied->reason);
         }
+    }
+
+    /**
+     * Beacon Q3: the move check carries the source and target tenant / scope, the services moving, the actor and the
+     * source; a refusal throws; without a dispatcher nothing is asked.
+     */
+    public function testWorkspaceMoveIsAskedAndARefusalThrows(): void
+    {
+        $manager = $this->createStub(EntityManagerInterface::class);
+        $from    = $this->workspace(new ApiStudioTenant('organization', 'org-1'));
+        $from->assignScope(new WorkspaceScope('project-9'));
+        $from->addService(new ApiService('A', 'a'))->addService(new ApiService('B', 'b'));
+
+        (new ApiStudioLimitGuard())->checkWorkspaceMove($from, new ApiStudioTenant('organization', 'org-2'), null, ApiWorkspaceMoveCheckEvent::SOURCE_TENANT_MOVE, $manager);
+
+        $dispatcher = new EventDispatcher();
+        $seen       = [];
+        $dispatcher->addListener(ApiWorkspaceMoveCheckEvent::class, static function (ApiWorkspaceMoveCheckEvent $event) use (&$seen): void {
+            $seen[] = $event;
+            $event->deny('plan_limit');
+        });
+
+        try {
+            (new ApiStudioLimitGuard($dispatcher, $this->authorization('alice')))->checkWorkspaceMove($from, new ApiStudioTenant('organization', 'org-2'), 'project-1', ApiWorkspaceMoveCheckEvent::SOURCE_TENANT_MOVE, $manager);
+            self::fail('A refusal must throw.');
+        } catch (ApiStudioLimitDeniedException $denied) {
+            self::assertSame(ApiStudioLimitDeniedException::CHECK_WORKSPACE_MOVE, $denied->check);
+            self::assertSame('plan_limit', $denied->reason);
+        }
+
+        self::assertCount(1, $seen);
+        self::assertSame(
+            [42, 'organization:org-1', 'organization:org-2', 'project-9', 'project-1', 2, 'tenant_move', 'u:alice'],
+            [$seen[0]->workspaceId, $seen[0]->fromTenant->key(), $seen[0]->toTenant->key(), $seen[0]->fromScope, $seen[0]->toScope, $seen[0]->movedServices, $seen[0]->source, $seen[0]->actorId],
+        );
     }
 
     public function testRunCheckByIdsUsesTheTargetsActor(): void

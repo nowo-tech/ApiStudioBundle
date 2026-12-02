@@ -158,7 +158,7 @@ final readonly class WorkspaceSeeder
         foreach ($seed->services as $serviceSeed) {
             $newServices += isset($existingSlugs[$serviceSeed->slug]) ? 0 : 1;
         }
-        $this->limits?->checkServiceCreate($workspace, $newServices, ApiServiceCreateCheckEvent::SOURCE_SEED);
+        $this->limits?->checkServiceCreate($workspace, $newServices, ApiServiceCreateCheckEvent::SOURCE_SEED, $manager);
         foreach ($seed->services as $serviceSeed) {
             $this->applyService($workspace, $serviceSeed, $stats);
         }
