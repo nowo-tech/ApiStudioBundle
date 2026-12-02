@@ -21,6 +21,7 @@
 - [Host secrets (1.13)](#host-secrets-113)
 - [Personal data and retention (1.24)](#personal-data-and-retention-124)
 - [Events](#events)
+  - [Limit checks (1.26)](#limit-checks-126)
 - [Using it from a DDD / hexagonal host](#using-it-from-a-ddd--hexagonal-host)
   - [Query and access ports by id (1.19)](#query-and-access-ports-by-id-119)
 - [Overriding Twig templates (REQ-TWIG-001)](#overriding-twig-templates-req-twig-001)
@@ -734,6 +735,58 @@ dispatch), and `ApiWorkspaceCreatedEvent::$workspace` / `$user` are deprecated (
 beyond 62 characters); null for anonymous users. Use the in-transaction `ApiWorkspaceCreatedEvent` for host rows that
 must be atomic with the workspace, and the committed / changed / executed events for outboxes, audit logs, search
 indexes and anything that talks to another system.
+
+### Limit checks (1.26)
+
+Two vetoable events let a host enforce its plan limits (services per tenant, runs per month, ...) on every path, without
+a list of routes (AS-LIMITS-1). Both carry ids and scalars only, and `deny(string $reason)` takes a short code
+(`[a-z0-9_.-]`, at most 64 characters) for logs and JSON answers; the pages show the bundle's translated message
+(`limit.service_create_denied`, `limit.request_run_denied`), never the code. Without a listener there is no limit.
+
+| Event | Asked by | Carries | A refusal |
+|-------|----------|---------|-----------|
+| `ApiServiceCreateCheckEvent` | *New service* (`source` `new_service`, `count` 1), workspace OpenAPI / Postman import (`import_openapi` / `import_postman`, 1 per document; an import **into** a service adds none and asks nothing), `WorkspaceSeeder::seed()` (`seed`, the services the seed adds; none: not asked), `nowo:api-studio:seed-demo` (`demo_seed`, the demo services missing) | `workspaceId` (null only for the demo's new workspace), `tenant`, `count`, `source`, `actorId`, `scope` | form again `422` + error flash; import page `422` + error flash; the seeder throws `ApiStudioLimitDeniedException` (rolled back, not retried); the command fails |
+| `ApiRequestRunCheckEvent` | console `execute` (`console`), browser `pm.sendRequest` (`script`), server runner `pm.sendRequest` of a run with `ScriptRunRequest::$target` (`server_script`) | `endpointId`, `serviceId`, `workspaceId`, `tenant`, `actorId`, `source` | nothing sent, no history row; JSON `403` `{"error": "<translated message>", "code": "<reason>"}`; the server runner hands the script an error |
+
+They are dispatched inside the write unit before the flush (service create) and after the request was authorised and
+validated, before any host secret is resolved (run): a `400` / `404` / `422` answer of the route comes first and asks
+nothing.
+
+```php
+use Nowo\ApiStudioBundle\Event\ApiRequestRunCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+
+final class ApiStudioPlanLimits
+{
+    public function __construct(private readonly PlanLimits $limits) {}
+
+    #[AsEventListener]
+    public function onServiceCreate(ApiServiceCreateCheckEvent $event): void
+    {
+        if (!$this->limits->allowsServices($event->tenant->key(), $event->count)) {
+            $event->deny('plan_limit');
+        }
+    }
+
+    #[AsEventListener]
+    public function onRun(ApiRequestRunCheckEvent $event): void
+    {
+        if (!$this->limits->allowsRun($event->tenant->key())) {
+            $event->deny('plan_limit');
+        }
+    }
+}
+```
+
+A server script run is checked when the host names its endpoint:
+
+```php
+use Nowo\ApiStudioBundle\Script\Runner\ScriptRunRequest;
+use Nowo\ApiStudioBundle\Script\Runner\ScriptRunTarget;
+
+$runner->run(new ScriptRunRequest($scripts, /* ... */ target: new ScriptRunTarget($endpointId, $serviceId, $workspaceId, $tenant, $actorId)));
+```
 
 ## Using it from a DDD / hexagonal host
 

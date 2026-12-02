@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Nowo\ApiStudioBundle\Script\Runner;
 
 use InvalidArgumentException;
+use Nowo\ApiStudioBundle\Event\ApiRequestRunCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Script\ScriptRequestSender;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 
 use function array_filter;
 use function array_is_list;
@@ -77,6 +80,8 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
         private readonly string $runnerPath,
         private readonly ?ScriptRequestSender $sender = null,
         private readonly int $pollMicroseconds = 1000,
+        /** 1.26.0 (AS-LIMITS-1): ApiRequestRunCheckEvent before each pm.sendRequest of a run with a target. */
+        private readonly ?ApiStudioLimitGuard $limits = null,
     ) {
         if ($command === []) {
             throw new InvalidArgumentException('scripts.server_runner.command cannot be empty.');
@@ -165,7 +170,7 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
                     return $this->result($request, $message);
                 }
                 if (($message['kind'] ?? null) === 'sendRequest' && is_int($message['id'] ?? null)) {
-                    $pending .= $this->encode($this->sendResult($message, $nonce, $budget, $deadline));
+                    $pending .= $this->encode($this->sendResult($message, $nonce, $budget, $deadline, $request->target));
                     // A pm.sendRequest call may use up the run's time: stop as soon as it has.
                     if (hrtime(true) > $deadline) {
                         return ScriptRunResult::unchanged($request, ScriptRunStatus::TimedOut, sprintf('Scripts exceeded the %d ms time limit.', $limits->timeMs));
@@ -200,7 +205,7 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
      *
      * @return array<string, mixed>
      */
-    private function sendResult(array $message, string $nonce, int &$budget, int $deadline): array
+    private function sendResult(array $message, string $nonce, int &$budget, int $deadline, ?ScriptRunTarget $target): array
     {
         $reply = ['v' => 1, 'kind' => 'sendResult', 'nonce' => $nonce, 'id' => $message['id']];
         if (!$this->sender instanceof ScriptRequestSender) {
@@ -211,6 +216,14 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
         }
         --$budget;
         $payload = $message['request'] ?? null;
+        // 1.26.0 (AS-LIMITS-1): a run that names its endpoint asks the host's run check before each request.
+        if ($target instanceof ScriptRunTarget && $this->limits instanceof ApiStudioLimitGuard) {
+            try {
+                $this->limits->checkRequestRunFor($target, ApiRequestRunCheckEvent::SOURCE_SERVER_SCRIPT);
+            } catch (ApiStudioLimitDeniedException $denied) {
+                return $reply + ['error' => 'pm.sendRequest: ' . $denied->getMessage()];
+            }
+        }
 
         try {
             // Only what is left of the run's time limit (audit RW-L2), never the sender's full timeout.

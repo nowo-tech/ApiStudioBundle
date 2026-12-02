@@ -12,13 +12,17 @@ use Nowo\ApiStudioBundle\Entity\ApiRequestExample;
 use Nowo\ApiStudioBundle\Entity\ApiResponseExample;
 use Nowo\ApiStudioBundle\Entity\ApiService;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
+use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
 use Nowo\ApiStudioBundle\Repository\ApiServiceRepository;
 use Nowo\ApiStudioBundle\Repository\ApiWorkspaceRepository;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Service\DemoSeedService;
 use Nowo\ApiStudioBundle\Tests\Support\InMemoryOrmTrait;
+use Nowo\ApiStudioBundle\Tests\Support\LimitCheckRecorder;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 
 /**
  * The demo seed is idempotent on a real database and --fresh rebuilds it from scratch.
@@ -60,6 +64,46 @@ final class SeedDemoCommandTest extends TestCase
         $after = $workspaces->findOneBy(['slug' => 'demo']);
         self::assertInstanceOf(ApiWorkspace::class, $after);
         self::assertNotSame($oldId, $after->getId());
+    }
+
+    /**
+     * 1.26.0 (AS-LIMITS-1): the demo asks ApiServiceCreateCheckEvent for the services it lacks before writing anything;
+     * a refusal fails the command and writes nothing (with --fresh: removes nothing either).
+     */
+    public function testServiceCreateCheckBeforeAnythingIsWritten(): void
+    {
+        $em           = $this->createEntityManager();
+        $registry     = $this->createRegistry($em);
+        $workspaces   = new ApiWorkspaceRepository($registry);
+        $dispatcher   = new EventDispatcher();
+        $checks       = new LimitCheckRecorder();
+        $checks->deny = 'plan_limit';
+        $dispatcher->addListener(ApiServiceCreateCheckEvent::class, $checks);
+        $tester = new CommandTester(new SeedDemoCommand(new DemoSeedService($em, $workspaces, new ApiServiceRepository($registry), null, new ApiStudioLimitGuard($dispatcher))));
+
+        self::assertSame(Command::FAILURE, $tester->execute([]));
+        self::assertStringContainsString('The service was not created', $tester->getDisplay());
+        self::assertStringContainsString('(plan_limit)', $tester->getDisplay());
+        $first = $checks->serviceCheck(0);
+        self::assertSame([null, '', 6, 'demo_seed'], [$first->workspaceId, $first->tenant->key(), $first->count, $first->source]);
+        self::assertSame(0, $this->counts($em)[ApiWorkspace::class]);
+
+        $checks->deny = null;
+        self::assertSame(Command::SUCCESS, $tester->execute([]));
+        $counts = $this->counts($em);
+        self::assertSame(2, $checks->count());
+
+        // Every demo service exists: a re-run adds none and asks nothing.
+        $em->clear();
+        $tester->execute([]);
+        self::assertSame(2, $checks->count());
+
+        // --fresh recreates all of them: asked for all, and a refusal removes nothing.
+        $checks->deny = 'plan_limit';
+        self::assertSame(Command::FAILURE, $tester->execute(['--fresh' => true]));
+        self::assertSame(3, $checks->count());
+        self::assertSame(6, $checks->serviceCheck(2)->count);
+        self::assertSame($counts, $this->counts($em));
     }
 
     /**

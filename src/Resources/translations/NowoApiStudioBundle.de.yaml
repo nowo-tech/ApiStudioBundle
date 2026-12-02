@@ -173,6 +173,8 @@ import.submit: Importieren
 import.help: JSON, YAML oder .env hochladen (nur Variablen). OpenAPI 3.x und Swagger 2.0 für API-Import unterstützt.
 import.error: Import fehlgeschlagen. Dateiformat prüfen und erneut versuchen.
 import.error.busy: 'Jemand anderes ändert gerade diesen Arbeitsbereich: Versuchen Sie es gleich noch einmal.'
+limit.service_create_denied: 'Der Dienst wurde nicht angelegt: Ein Limit Ihres Kontos ist erreicht. Es wurde nichts gespeichert.'
+limit.request_run_denied: 'Die Anfrage wurde nicht gesendet: Ein Limit Ihres Kontos ist erreicht.'
 import.openapi.title: OpenAPI / Swagger importieren
 import.openapi.service_title: OpenAPI in Dienst importieren
 import.openapi.service_short: OpenAPI importieren

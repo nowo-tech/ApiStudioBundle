@@ -4,6 +4,7 @@
 
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020)
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020-1)
+- [To 1.26.0](#to-1260)
 - [To 1.25.0](#to-1250)
 - [To 1.24.0](#to-1240)
   - [To 1.24.0](#to-1240-1)
@@ -98,6 +99,22 @@ No breaking changes. **No application upgrade steps.**
 ```bash
 composer update nowo-tech/api-studio-bundle
 ```
+
+## To 1.26.0
+
+From **1.25.x**: a minor release, no breaking change, no schema change.
+
+```bash
+composer update nowo-tech/api-studio-bundle
+```
+
+**Limit checks (AS-LIMITS-1).** A host that enforced plan limits by intercepting routes (a `kernel.controller` listener on
+`service_new`, `io_import_openapi`, `io_import_postman`, `execute`, `script_send_request`) can listen to
+`ApiServiceCreateCheckEvent` and `ApiRequestRunCheckEvent` instead and drop its route list: every entry point that adds a
+service or sends a request asks them, the seed API and the demo command included (see [USAGE](USAGE.md#limit-checks-126)).
+Without a listener nothing changes. A host calling `WorkspaceSeeder::seed()` may now get
+`ApiStudioLimitDeniedException` when its own listener refuses. A host running the server script runner passes
+`ScriptRunRequest::$target` to have each `pm.sendRequest` checked. Rebuild `api-tester.js` if you build your own copy.
 
 ## To 1.25.0
 

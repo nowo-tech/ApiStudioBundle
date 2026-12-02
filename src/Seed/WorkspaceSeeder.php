@@ -15,8 +15,11 @@ use Nowo\ApiStudioBundle\Entity\ApiEnvironment;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironmentVariable;
 use Nowo\ApiStudioBundle\Entity\ApiService;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
+use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Event\ApiWorkspaceSeededEvent;
 use Nowo\ApiStudioBundle\Scope\WorkspaceScope;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\TransactionDoctrine\DoctrineTransactionRunner;
 use Nowo\TransactionDoctrine\TransientFailureClassifier;
@@ -66,9 +69,15 @@ final readonly class WorkspaceSeeder
         private TransientFailureClassifier $classifier = new TransientFailureClassifier(),
         /** Pause between two attempts, upper bound in microseconds (full jitter from 0). */
         private int $backoffMicroseconds = 50_000,
+        /** 1.26.0 (AS-LIMITS-1): ApiServiceCreateCheckEvent before the seed's new services are flushed; null = no check. */
+        private ?ApiStudioLimitGuard $limits = null,
     ) {
     }
 
+    /**
+     * @throws ApiStudioLimitDeniedException when ApiServiceCreateCheckEvent refuses the services the seed would add
+     *                                       (1.26.0): the attempt rolled back, nothing committed, not retried
+     */
     public function seed(WorkspaceSeed $seed): WorkspaceSeedResult
     {
         $this->assertSeedable($seed);
@@ -139,6 +148,17 @@ final readonly class WorkspaceSeeder
 
         // @igor-ignore - Doctrine entity loaded or built for this attempt, not a shared service.
         $workspace->setName($seed->name)->setDescription($seed->description);
+        // 1.26.0 (AS-LIMITS-1): the services this seed adds (a slug the workspace has is updated, adds nothing), asked
+        // under the workspace lock and before the flush; a refusal rolls the whole attempt back.
+        $existingSlugs = [];
+        foreach ($workspace->getServices() as $service) {
+            $existingSlugs[$service->getSlug()] = true;
+        }
+        $newServices = 0;
+        foreach ($seed->services as $serviceSeed) {
+            $newServices += isset($existingSlugs[$serviceSeed->slug]) ? 0 : 1;
+        }
+        $this->limits?->checkServiceCreate($workspace, $newServices, ApiServiceCreateCheckEvent::SOURCE_SEED);
         foreach ($seed->services as $serviceSeed) {
             $this->applyService($workspace, $serviceSeed, $stats);
         }

@@ -9,6 +9,7 @@ use Nowo\ApiStudioBundle\Doctrine\WorkspaceImportUnit;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironment;
 use Nowo\ApiStudioBundle\Entity\ApiService;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Event\ApiStudioResourceChangedEvent;
 use Nowo\ApiStudioBundle\Form\ImportFileFormType;
 use Nowo\ApiStudioBundle\Model\ImportResult;
@@ -268,6 +269,11 @@ final class ImportExportController extends AbstractController
                 }
 
                 return $this->redirectToRoute('nowo_api_studio_workspace_show', ['id' => $workspace->getId()]);
+            } catch (ApiStudioLimitDeniedException $denied) {
+                // 1.26.0 (AS-LIMITS-1): ApiServiceCreateCheckEvent refused the service this import would create (e.g. the
+                // plan's service limit). The unit rolled back; the import page again, 422, with the bundle's message. Only
+                // the workspace imports create a service (an import into a service, the dialog, adds none).
+                $this->flash('error', $denied->messageKey());
             } catch (Throwable $e) {
                 // RJ-D2-L1: a lock conflict is retryable (409), anything else an import error (422), a unique violation
                 // included: under the unit's locks it comes from the file itself, and the same import would fail again.

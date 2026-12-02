@@ -79,8 +79,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Limit check events (1.26.0, AS-LIMITS-1, Beacon spec 186 block C).** A host enforces its plan limits on every path that
+  adds a service or sends a request, instead of a list of routes:
+  - `Event\ApiServiceCreateCheckEvent` (`workspaceId`, `tenant`, `count`, `source`, `actorId`, `scope`; `deny(string $reason)`)
+    is dispatched inside the write unit, before the flush, by the *New service* page (`count` 1), the workspace OpenAPI and
+    Postman imports (1 per document, asked before anything of it is built; an import into an existing service adds none and
+    asks nothing), the seed API `WorkspaceSeeder` (the services the seed adds) and `nowo:api-studio:seed-demo` (the demo
+    services missing, before anything is written or `--fresh` removes anything). A refusal: the *New service* form again
+    with `422` and an error flash, the import page `422` with an error flash, `WorkspaceSeeder::seed()` throws
+    `Event\ApiStudioLimitDeniedException` (the seed rolled back, not retried), the command fails.
+  - `Event\ApiRequestRunCheckEvent` (`endpointId`, `serviceId`, `workspaceId`, `tenant`, `actorId`, `source`;
+    `deny(string $reason)`) is dispatched once a request is authorised and valid, before any host secret is resolved or
+    anything is sent, by the console (`execute`), the browser `pm.sendRequest` (`script_send_request`) and the server
+    runner's `pm.sendRequest` of a run that names its endpoint (new optional `ScriptRunRequest::$target`,
+    `Script\Runner\ScriptRunTarget`). A refusal sends nothing and writes no history row: the JSON routes answer `403`
+    `{error, code}` (`error` the translated message, `code` the reason), the server runner hands the script an error.
+  - The reason is a short code (`[a-z0-9_.-]`, at most 64 characters); pages show the bundle's message
+    (`limit.service_create_denied`, `limit.request_run_denied`, 7 locales), never the code. No listener: no limit.
+  - The request console shows the message of a JSON error answer of `execute` (a refused run, an override that needs the
+    right to edit) instead of an empty response.
+
 ### Documentation
 
+- USAGE *Limit checks (1.26)*, UPGRADING *To 1.26.0*; Spec Kit: FR-LIMIT-001, code inventory 312/312 `src/` files.
 - Spec Kit code inventory re-audited at 305/305 `src/` files: removed the stale `_service_action_modals.html.twig` row and
   mapped the three 1.25.0 dialog templates.
 

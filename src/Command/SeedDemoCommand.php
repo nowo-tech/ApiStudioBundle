@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\ApiStudioBundle\Command;
 
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Service\DemoSeedService;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenantContext;
@@ -13,6 +14,8 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+
+use function sprintf;
 
 #[AsCommand(
     name: 'nowo:api-studio:seed-demo',
@@ -39,10 +42,17 @@ final class SeedDemoCommand extends Command
         $io     = new SymfonyStyle($input, $output);
         $fresh  = (bool) $input->getOption('fresh');
         $tenant = new ApiStudioTenant((string) $input->getOption('tenant-type'), (string) $input->getOption('tenant-id'));
-        if ($this->tenantContext instanceof ApiStudioTenantContext) {
-            $this->tenantContext->runAs($tenant, fn () => $this->demoSeedService->seed($fresh));
-        } else {
-            $this->demoSeedService->seed($fresh);
+        try {
+            if ($this->tenantContext instanceof ApiStudioTenantContext) {
+                $this->tenantContext->runAs($tenant, fn () => $this->demoSeedService->seed($fresh));
+            } else {
+                $this->demoSeedService->seed($fresh);
+            }
+        } catch (ApiStudioLimitDeniedException $denied) {
+            // 1.26.0 (AS-LIMITS-1): ApiServiceCreateCheckEvent refused the demo services; nothing was written.
+            $io->error(sprintf('%s (%s)', $denied->getMessage(), $denied->reason));
+
+            return Command::FAILURE;
         }
         $io->success('Demo API Studio data seeded.');
 

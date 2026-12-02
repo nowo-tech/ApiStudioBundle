@@ -6,12 +6,15 @@ namespace Nowo\ApiStudioBundle\Controller;
 
 use InvalidArgumentException;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
+use Nowo\ApiStudioBundle\Event\ApiRequestRunCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Repository\ApiEndpointRepository;
 use Nowo\ApiStudioBundle\Script\ScriptRequestSender;
 use Nowo\ApiStudioBundle\Security\ApiStudioAccessPolicy;
 use Nowo\ApiStudioBundle\Security\ApiStudioAction;
 use Nowo\ApiStudioBundle\Security\ApiStudioAuthorization;
 use Nowo\ApiStudioBundle\Security\FolderAccess;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Twig\ApiStudioExtension;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -21,6 +24,7 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Contracts\Service\Attribute\SubscribedService;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 use function is_array;
 use function json_decode;
@@ -35,6 +39,7 @@ use function strlen;
 final class ScriptSendRequestController extends AbstractController
 {
     use AuthorizesTrait;
+    use LimitDeniedJsonTrait;
 
     /**
      * The request's authorization and 403 / 404 policy (1.16.0: without them the controller fell back to the
@@ -47,6 +52,8 @@ final class ScriptSendRequestController extends AbstractController
         return parent::getSubscribedServices() + [
             ApiStudioAuthorization::class => '?' . ApiStudioAuthorization::class,
             ApiStudioAccessPolicy::class  => '?' . ApiStudioAccessPolicy::class,
+            // 1.26.0: the message of a run refused by ApiRequestRunCheckEvent.
+            'translator' => '?' . TranslatorInterface::class,
         ];
     }
 
@@ -57,6 +64,8 @@ final class ScriptSendRequestController extends AbstractController
         private readonly ScriptRequestSender $sender,
         private readonly ?FolderAccess $folderAccess = null,
         private readonly string $scriptsMode = ApiStudioExtension::SCRIPTS_INLINE,
+        /** 1.26.0 (AS-LIMITS-1): ApiRequestRunCheckEvent before the request is sent; null = no check. */
+        private readonly ?ApiStudioLimitGuard $limits = null,
     ) {
     }
 
@@ -88,6 +97,13 @@ final class ScriptSendRequestController extends AbstractController
         $payload = strlen($content) <= self::MAX_PAYLOAD ? json_decode($content, true) : null;
         if (!is_array($payload)) {
             return new JsonResponse(['error' => 'pm.sendRequest: invalid request.'], Response::HTTP_BAD_REQUEST);
+        }
+
+        // 1.26.0 (AS-LIMITS-1): the host's run check (e.g. the plan's run limit) before anything is sent.
+        try {
+            $this->limits?->checkRequestRun($endpoint, ApiRequestRunCheckEvent::SOURCE_SCRIPT);
+        } catch (ApiStudioLimitDeniedException $denied) {
+            return $this->limitDeniedJson($denied);
         }
 
         try {

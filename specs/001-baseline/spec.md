@@ -117,9 +117,19 @@ Areas introduced by releases after the baseline review; each requirement names t
   those rows, and of endpoint translations and environment variables, moves the version atomically
   (`RowVersionListener`).
 
+### Requirements added in 1.26 (limit checks, AS-LIMITS-1)
+
+- **FR-LIMIT-001** Plan limits without route lists: `ApiServiceCreateCheckEvent` is asked inside the write unit, before
+  the flush, by every path that adds a service (New service, workspace OpenAPI / Postman import, `WorkspaceSeeder`,
+  `nowo:api-studio:seed-demo`; a write that adds none asks nothing), and `ApiRequestRunCheckEvent` before every request
+  the studio sends (console, browser `pm.sendRequest`, server runner `pm.sendRequest` of a run with a target), after
+  authorisation and validation and before any host secret is resolved. `deny(code)` refuses: nothing written or sent;
+  pages answer 422 with the translated message, the JSON routes 403 `{error, code}`, the seed API and the runner get
+  `ApiStudioLimitDeniedException` / an error. Ids and scalars only. No listener: no limit.
+
 ## Success Criteria
 
-- **SC-001**: **278/278** production files under `src/` mapped in [`code-inventory.md`](code-inventory.md) (audited 2026-11-22; `find src -type f ! -name '*.test.ts' | wc -l`).
+- **SC-001**: **312/312** production files under `src/` mapped in [`code-inventory.md`](code-inventory.md) (audited 2026-12-02, 1.26.0; `find src -type f ! -name '*.test.ts' | wc -l`).
 - **SC-002**: Config matches `Configuration.php` and [`docs/CONFIGURATION.md`](../../docs/CONFIGURATION.md).
 - **SC-003**: PHPUnit + PHPStan pass; PHP line coverage ≥ 99% of every `src/` class (CI gate, REQ-TEST-003); page contract test green; Playwright happy path in the demo.
 

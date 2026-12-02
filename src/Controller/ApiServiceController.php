@@ -9,6 +9,8 @@ use Nowo\ApiStudioBundle\Concurrency\StaleEditException;
 use Nowo\ApiStudioBundle\Entity\ApiFolder;
 use Nowo\ApiStudioBundle\Entity\ApiService;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
+use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Event\ApiStudioResourceChangedEvent;
 use Nowo\ApiStudioBundle\Form\ApiServiceFormType;
 use Nowo\ApiStudioBundle\Form\CsrfOnlyType;
@@ -18,6 +20,7 @@ use Nowo\ApiStudioBundle\Repository\ApiServiceRepository;
 use Nowo\ApiStudioBundle\Repository\ApiWorkspaceRepository;
 use Nowo\ApiStudioBundle\Security\ApiStudioAction;
 use Nowo\ApiStudioBundle\Security\FolderAccess;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Service\EnvironmentContextBuilder;
 use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
 use Nowo\UiKitBundle\Dialog\RemoteDialogTarget;
@@ -47,6 +50,8 @@ final class ApiServiceController extends AbstractController
         private readonly ?FolderAccess $folderAccess = null,
         private readonly bool $foldersEnabled = false,
         private readonly ?RemoteDialogResponder $remoteDialog = null,
+        /** 1.26.0 (AS-LIMITS-1): ApiServiceCreateCheckEvent before a new service is flushed; null = no check. */
+        private readonly ?ApiStudioLimitGuard $limits = null,
     ) {
     }
 
@@ -71,7 +76,7 @@ final class ApiServiceController extends AbstractController
         $form = $this->createForm(ApiServiceFormType::class, $service, ['scripts' => $this->authorization()->can(ApiStudioAction::WorkspaceEditScripts, $workspace)]);
         $form->handleRequest($request);
 
-        if ($form->isSubmitted() && $form->isValid()) {
+        if ($form->isSubmitted() && $form->isValid() && $this->serviceCreateAllowed($workspace)) {
             $this->entityManager->persist($service);
             if ($this->flushUnlessSlugTaken($form)) {
                 $this->resourceChanged(ApiStudioResourceChangedEvent::TYPE_SERVICE, $service->getId(), $workspace->getId(), ApiStudioResourceChangedEvent::ACTION_CREATED);
@@ -87,6 +92,24 @@ final class ApiServiceController extends AbstractController
         return $this->renderPage('@NowoApiStudioBundle/service/form.html.twig', [
             'page' => $this->pages()->serviceForm($workspace, null, $form->createView()),
         ], new Response(status: $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK));
+    }
+
+    /**
+     * 1.26.0 (AS-LIMITS-1): asks ApiServiceCreateCheckEvent before the new service is persisted and flushed; on a
+     * refusal (e.g. the plan's service limit) the form is answered again with 422, the bundle's translated message as an
+     * error flash, and nothing saved.
+     */
+    private function serviceCreateAllowed(ApiWorkspace $workspace): bool
+    {
+        try {
+            $this->limits?->checkServiceCreate($workspace, 1, ApiServiceCreateCheckEvent::SOURCE_NEW_SERVICE);
+        } catch (ApiStudioLimitDeniedException $denied) {
+            $this->flash('error', $denied->messageKey());
+
+            return false;
+        }
+
+        return true;
     }
 
     #[Route('/{id}', name: 'show', requirements: ['workspaceId' => '\d+', 'id' => '\d+'], methods: ['GET'])]

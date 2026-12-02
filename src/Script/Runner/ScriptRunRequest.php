@@ -34,6 +34,8 @@ final readonly class ScriptRunRequest
         public ScriptRunLimits $limits = new ScriptRunLimits(),
         public array $responseHeaders = [],
         public int $responseTimeMs = 0,
+        /** 1.26.0 (AS-LIMITS-1): the run's endpoint and actor; with it every `pm.sendRequest` asks ApiRequestRunCheckEvent. */
+        public ?ScriptRunTarget $target = null,
     ) {
     }
 }
