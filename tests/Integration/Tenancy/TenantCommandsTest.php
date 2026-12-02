@@ -23,6 +23,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
+use function array_map;
 use function json_decode;
 
 use const JSON_THROW_ON_ERROR;
@@ -133,6 +134,39 @@ final class TenantCommandsTest extends TestCase
         self::assertSame(Command::SUCCESS, $tester->execute($args));
         $em->clear();
         self::assertSame('org:beta', $this->find($em, (int) $payment->getId())->getTenant()->key());
+    }
+
+    /**
+     * Audit ZHO-I1: the workspace is refilled from its locked row inside the unit, so a move another process committed
+     * after the command's find is seen there: the event carries the tenant the workspace really leaves, and a workspace
+     * already at the destination is not moved again.
+     */
+    public function testMoveReadsTheTenantFromTheLockedRow(): void
+    {
+        $em         = $this->createTenantEntityManager();
+        $workspace  = $this->tenantWorkspace($em, 'acme', 'payments');
+        $id         = (int) $workspace->getId();
+        $events     = new EventDispatcher();
+        $dispatched = [];
+        $events->addListener(ApiWorkspaceMovedEvent::class, static function (ApiWorkspaceMovedEvent $event) use (&$dispatched): void {
+            $dispatched[] = $event;
+        });
+        $tester = new CommandTester(new TenantMoveCommand($this->tenantRegistry($em), new ApiStudioTenantContext(null, true), $events));
+        // Another process moved it to beta: the manager still holds the copy that says acme.
+        $em->getConnection()->executeStatement("UPDATE api_studio_workspace SET tenant_id = 'beta' WHERE id = ?", [$id]);
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['workspace' => (string) $id, '--to-type' => 'org', '--to-id' => 'gamma']));
+        self::assertCount(1, $dispatched);
+        self::assertSame(['org:beta', 'org:gamma'], [$dispatched[0]->from->key(), $dispatched[0]->to->key()]);
+        self::assertStringContainsString('"org:beta" → "org:gamma"', $tester->getDisplay());
+
+        // Moved to delta meanwhile, asked for delta: nothing moves, no event.
+        $em->getConnection()->executeStatement("UPDATE api_studio_workspace SET tenant_id = 'delta' WHERE id = ?", [$id]);
+        self::assertSame(Command::SUCCESS, $tester->execute(['workspace' => (string) $id, '--to-type' => 'org', '--to-id' => 'delta']));
+        self::assertStringContainsString('already belongs', $tester->getDisplay());
+        self::assertSame(['org:gamma'], array_map(static fn (ApiWorkspaceMovedEvent $event): string => $event->to->key(), $dispatched));
+        $em->clear();
+        self::assertSame('org:delta', $this->find($em, $id)->getTenant()->key());
     }
 
     public function testUnsuffixSlugs(): void

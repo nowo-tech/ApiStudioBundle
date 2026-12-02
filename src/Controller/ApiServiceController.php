@@ -7,6 +7,7 @@ namespace Nowo\ApiStudioBundle\Controller;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Nowo\ApiStudioBundle\Concurrency\StaleEditException;
+use Nowo\ApiStudioBundle\Doctrine\CountingUnitIsolation;
 use Nowo\ApiStudioBundle\Doctrine\WorkspaceImportUnit;
 use Nowo\ApiStudioBundle\Entity\ApiFolder;
 use Nowo\ApiStudioBundle\Entity\ApiService;
@@ -112,6 +113,8 @@ final class ApiServiceController extends AbstractController
     {
         $created = false;
         try {
+            // Audit ZHO-L1: READ COMMITTED on MySQL / MariaDB when the save opens the transaction (no gap locks).
+            CountingUnitIsolation::beforeBegin($this->entityManager->getConnection());
             $created = $this->saveNew($form, function () use ($workspace, $service): void {
                 $this->entityManager->lock($workspace, LockMode::PESSIMISTIC_WRITE);
                 $this->limits?->checkServiceCreate($workspace, 1, ApiServiceCreateCheckEvent::SOURCE_NEW_SERVICE, $this->entityManager);

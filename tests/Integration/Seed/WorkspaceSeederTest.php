@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\ApiStudioBundle\Tests\Integration\Seed;
 
+use ArrayObject;
 use Doctrine\DBAL\Driver\PDO\Exception as PdoDriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
@@ -336,6 +337,51 @@ final class WorkspaceSeederTest extends TestCase
         self::assertSame([], $this->all($em, ApiWorkspace::class, 'blocked'));
         self::assertSame([], $this->all($em, ApiService::class, 'extra'));
         self::assertSame(0, $em->getConnection()->getTransactionNestingLevel());
+    }
+
+    /**
+     * Audit ZHO-I4: a lock conflict inside the limit check (a MySQL / MariaDB deadlock of two counting writers) is
+     * retried like any transient failure, also for a workspace that exists and that this manager already holds: the
+     * failed attempt's changes to it (the seed's name, the touched timestamp) never block the retry.
+     */
+    public function testATransientFailureInTheLimitCheckIsRetried(): void
+    {
+        $this->seeder()->seed($this->seed());
+        $calls = 0;
+        $deny  = new ArrayObject();
+        $this->dispatcher->addListener(ApiServiceCreateCheckEvent::class, static function (ApiServiceCreateCheckEvent $event) use (&$calls, $deny): void {
+            if (++$calls === 1) {
+                throw new TransientStorageFailure(1);
+            }
+            if ($deny->count() > 0) {
+                $event->deny('plan_limit');
+            }
+        });
+        $seeder = new WorkspaceSeeder($this->registry, null, true, true, true, $this->dispatcher, $this->logger, backoffMicroseconds: 1, limits: new ApiStudioLimitGuard($this->dispatcher));
+        $more   = $this->seed();
+        $more   = new WorkspaceSeed($more->slug, 'Insurers renamed', $more->tenant, $more->scope, 'Changed', [...$more->services, new ServiceSeed('extra', 'Extra', 'https://api.example.test', ApiProtocol::Rest, null, [])], $more->environments);
+
+        $result = $seeder->seed($more);
+        self::assertSame(2, $result->attempts);
+        self::assertSame(2, $calls);
+
+        // A refusal leaves the workspace the caller's manager holds unchanged: no later flush writes the refused name.
+        $deny->append(true);
+        $refused = new WorkspaceSeed($more->slug, 'Refused name', $more->tenant, $more->scope, null, [new ServiceSeed('blocked', 'Blocked', 'https://api.example.test', ApiProtocol::Rest, null, [])]);
+        try {
+            $seeder->seed($refused);
+            self::fail('A refused seed must throw.');
+        } catch (ApiStudioLimitDeniedException) {
+        }
+        $em = $this->em();
+        $em->getUnitOfWork()->computeChangeSets();
+        self::assertSame([], $em->getUnitOfWork()->getScheduledEntityUpdates());
+        $em->clear();
+        self::assertCount(1, $this->all($em, ApiService::class, 'extra'));
+        $workspaces = $this->all($em, ApiWorkspace::class, 'insurers');
+        self::assertCount(1, $workspaces);
+        self::assertSame('Insurers renamed', $workspaces[0]->getName());
+        self::assertSame([], $this->all($em, ApiService::class, 'blocked'));
     }
 
     private function seeder(bool $scopes = true, bool $tenancy = true, bool $secretSource = true): WorkspaceSeeder

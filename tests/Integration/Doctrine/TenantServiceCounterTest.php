@@ -41,6 +41,9 @@ final class TenantServiceCounterTest extends TestCase
         TenantSqlFilter::configure($filter, new ApiStudioScope(new ApiStudioTenant('org', 'beta'), true, null, new WorkspaceScope('project:b'), true));
         $em->getConnection()->beginTransaction();
         self::assertSame(3, TenantServiceCounter::count($em, new ApiStudioTenant('org', 'acme')));
+        // Audit ZHO-L1: the locked path counts the services of the tenant's own workspaces only, keys compared exactly.
+        self::assertSame(4, TenantServiceCounter::count($em, new ApiStudioTenant('org', 'ACME')));
+        self::assertSame(0, TenantServiceCounter::count($em, new ApiStudioTenant('org', 'empty')));
         $em->getConnection()->commit();
         self::assertTrue($em->getFilters()->isEnabled(TenantSqlFilter::NAME));
         self::assertSame($filter, $em->getFilters()->getFilter(TenantSqlFilter::NAME));
@@ -52,6 +55,7 @@ final class TenantServiceCounterTest extends TestCase
         $this->workspace($em, null, 'one', null, 2);
         $this->workspace($em, null, 'two', null, 1);
 
+        self::assertSame(3, TenantServiceCounter::count($em, ApiStudioTenant::instance()));
         $em->getConnection()->beginTransaction();
         self::assertSame(3, TenantServiceCounter::count($em, ApiStudioTenant::instance()));
         $em->getConnection()->rollBack();

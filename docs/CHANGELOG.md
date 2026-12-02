@@ -106,8 +106,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     so neither a listener that flushes the same entity manager while refusing nor a later flush of the request writes it.
   - `ApiServiceCreateCheckEvent::serviceCount()` (Beacon Q4): the tenant's services now (every scope), lazy and locked
     per tenant inside the write unit until the write commits (advisory lock on PostgreSQL, the tenant's workspace rows
-    and a locking read elsewhere), so creates racing for the last free place never exceed the limit. The demo seed
-    command now runs in one transaction too.
+    and a locking read of the services of exactly those workspaces elsewhere), so creates racing for the last free place
+    never exceed the limit. The demo seed command now runs in one transaction too.
+  - On MySQL / MariaDB the bundle's write units that may count (*New service*, the imports, `WorkspaceSeeder`, the demo
+    seed, `tenant:move`, `WorkspaceScopeMover`) open their own transaction at READ COMMITTED (that transaction only;
+    never inside a transaction the host opened, never with `binlog_format=STATEMENT`): InnoDB takes no gap locks, so a
+    held count never makes another tenant's service or workspace insert wait (audit ZHO-L1; before, an insert into a
+    workspace whose id fell between the counted tenant's ones waited until the commit or timed out).
+  - `WorkspaceSeeder` asks the check before it changes the workspace entity, so a lock conflict there (two counting
+    writers deadlocking on MySQL / MariaDB) is retried instead of failing with `LogicException` over the manager's pending
+    changes, and a refused seed leaves no pending change in the caller's entity manager (audit ZHO-I4).
+  - `nowo:api-studio:tenant:move` refills the workspace from its locked row inside the unit: a move committed since the
+    command's read is seen, the event carries the tenant the workspace really leaves, and a workspace already at the
+    destination is not moved again; its slug check no longer takes the workspace itself for a collision (audit ZHO-I1).
   - `Event\ApiWorkspaceMoveCheckEvent` (Beacon Q3: `workspaceId`, `fromTenant`, `toTenant`, `fromScope`, `toScope`,
     `movedServices`, `source` `tenant_move` / `scope_mover`, `actorId`, `serviceCount()` of the target tenant;
     `deny(string $reason)`) is asked by `nowo:api-studio:tenant:move` and `WorkspaceScopeMover::move()` inside the
@@ -119,7 +130,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
-- USAGE *Limit checks (1.26)*, UPGRADING *To 1.26.0*; Spec Kit: FR-LIMIT-001, code inventory 315/315 `src/` files.
+- USAGE *Limit checks (1.26)*, UPGRADING *To 1.26.0*; Spec Kit: FR-LIMIT-001, code inventory 316/316 `src/` files.
 - Spec Kit code inventory re-audited at 305/305 `src/` files: removed the stale `_service_action_modals.html.twig` row and
   mapped the three 1.25.0 dialog templates.
 

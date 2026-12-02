@@ -89,7 +89,9 @@ final class TenantMoveCommand extends Command
         $candidates = $manager->createQueryBuilder()
             ->select('w.tenantType AS type', 'w.tenantId AS id', 'w.slug AS slug')
             ->from(ApiWorkspace::class, 'w')
-            ->where('w.tenantType = :type AND w.tenantId = :id AND w.slug = :slug')
+            // Not the workspace itself (audit ZHO-I1: moved there meanwhile, it is not a collision; the unit sees it).
+            ->where('w.tenantType = :type AND w.tenantId = :id AND w.slug = :slug AND w.id <> :workspace')
+            ->setParameter('workspace', (int) $workspace->getId())
             ->setParameter('type', $to->type)
             ->setParameter('id', $to->id)
             ->setParameter('slug', $workspace->getSlug())
@@ -113,8 +115,15 @@ final class TenantMoveCommand extends Command
         // 1.26.0 (Beacon Q3): one write unit — the workspace row locked, ApiWorkspaceMoveCheckEvent asked (its
         // serviceCount() locks the destination tenant until the commit), then the move.
         try {
-            ApiStudioWriteUnit::run($manager, function () use ($manager, $workspace, $to): void {
-                $manager->lock($workspace, LockMode::PESSIMISTIC_WRITE);
+            $from = ApiStudioWriteUnit::run($manager, function () use ($manager, $workspace, $to): ?ApiStudioTenant {
+                // Audit ZHO-I1: the entity refilled from the locked row, so a move that committed since the find
+                // above is seen here (and the event carries the tenant the workspace really leaves).
+                $manager->refresh($workspace, LockMode::PESSIMISTIC_WRITE);
+                $from = $workspace->getTenant();
+                if ($from->equals($to)) {
+                    return null;
+                }
+
                 $this->limits?->checkWorkspaceMove($workspace, $to, $workspace->getScope()?->value, ApiWorkspaceMoveCheckEvent::SOURCE_TENANT_MOVE, $manager);
                 // DQL UPDATE: an entity refuses to change tenant (ApiWorkspace::assignTenant()).
                 $manager->createQueryBuilder()
@@ -127,6 +136,8 @@ final class TenantMoveCommand extends Command
                     ->setParameter('workspace', (int) $workspace->getId())
                     ->getQuery()
                     ->execute();
+
+                return $from;
             });
         } catch (UniqueConstraintViolationException) {
             // The database's own key is the last word (audit UA3-2): a look-alike tenant it compares equal already has the slug.
@@ -138,10 +149,15 @@ final class TenantMoveCommand extends Command
 
             return Command::FAILURE;
         }
+        if (!$from instanceof ApiStudioTenant) {
+            $io->note('The workspace already belongs to that tenant.');
+
+            return Command::SUCCESS;
+        }
         $manager->refresh($workspace);
 
         $this->eventDispatcher?->dispatch(new ApiWorkspaceMovedEvent((int) $workspace->getId(), $from, $to));
-        $io->success($summary);
+        $io->success(sprintf('Workspace %d "%s": "%s" → "%s".', (int) $workspace->getId(), $workspace->getSlug(), $from->key(), $to->key()));
 
         return Command::SUCCESS;
     }

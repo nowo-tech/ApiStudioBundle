@@ -10,6 +10,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use InvalidArgumentException;
 use Nowo\ApiStudioBundle\Doctrine\ApiStudioEntityManagerResolver;
+use Nowo\ApiStudioBundle\Doctrine\CountingUnitIsolation;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironment;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironmentVariable;
@@ -91,8 +92,10 @@ final readonly class WorkspaceSeeder
             $stats   = new SeedStats();
             try {
                 // Looked up before the transaction: the lock below is then the first read of the transaction, so on
-                // MySQL / MariaDB (REPEATABLE READ) the rows read after it are not older than the lock.
-                $existing    = $this->existingId($manager, $seed);
+                // MySQL / MariaDB (REPEATABLE READ in a host's transaction) the rows read after it are not older than
+                // the lock. Audit ZHO-L1: when the runner opens the transaction, READ COMMITTED (no gap locks).
+                $existing = $this->existingId($manager, $seed);
+                CountingUnitIsolation::beforeBegin($manager->getConnection());
                 $workspaceId = DoctrineTransactionRunner::forHostEntityManager($manager, $this->registry, $managers->managerName(), 1, $this->logger)
                     ->run(fn (): int => $this->apply($manager, $seed, $existing, $stats));
             } catch (UniqueConstraintViolationException|TransientStorageFailure $failure) {
@@ -146,10 +149,11 @@ final readonly class WorkspaceSeeder
             $stats->workspaceCreated = true;
         }
 
-        // @igor-ignore - Doctrine entity loaded or built for this attempt, not a shared service.
-        $workspace->setName($seed->name)->setDescription($seed->description);
         // 1.26.0 (AS-LIMITS-1): the services this seed adds (a slug the workspace has is updated, adds nothing), asked
-        // under the workspace lock and before the flush; a refusal rolls the whole attempt back.
+        // under the workspace lock and before the flush; a refusal rolls the whole attempt back. Asked before the
+        // workspace is changed (audit ZHO-I4): a refusal or a lock conflict there (a deadlock of two counting writers
+        // on MySQL / MariaDB) leaves the entity as loaded, so the retry starts clean and no later flush of the
+        // caller's manager writes a refused seed's name.
         $existingSlugs = [];
         foreach ($workspace->getServices() as $service) {
             $existingSlugs[$service->getSlug()] = true;
@@ -159,6 +163,8 @@ final readonly class WorkspaceSeeder
             $newServices += isset($existingSlugs[$serviceSeed->slug]) ? 0 : 1;
         }
         $this->limits?->checkServiceCreate($workspace, $newServices, ApiServiceCreateCheckEvent::SOURCE_SEED, $manager);
+        // @igor-ignore - Doctrine entity loaded or built for this attempt, not a shared service.
+        $workspace->setName($seed->name)->setDescription($seed->description);
         foreach ($seed->services as $serviceSeed) {
             $this->applyService($workspace, $serviceSeed, $stats);
         }

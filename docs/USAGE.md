@@ -763,10 +763,23 @@ is never attached to the workspace, so no later flush of the request writes it.
 limit. `ApiWorkspaceMoveCheckEvent::serviceCount()` returns the target tenant's (for a tenant move compare
 `serviceCount() + $event->movedServices`; a scope change keeps the tenant). It is lazy (counted on the first call only)
 and locked per tenant inside the write unit until the write commits, so two creates in one tenant racing for the last
-free place are counted one after the other and never exceed the limit: a transaction-scoped advisory lock on PostgreSQL,
-the tenant's workspace rows (`FOR UPDATE`) plus a locking read on MySQL / MariaDB, where two creates in two workspaces of
-one tenant may instead deadlock and one fails with a lock conflict (409 `CONFLICT_001` on a page; nothing of it is
-written). The request's tenant SQL filter never narrows the count. Called on an event a host built itself without an
+free place are counted one after the other and never exceed the limit: a transaction-scoped advisory lock on PostgreSQL;
+on MySQL / MariaDB the tenant's workspace rows (`FOR UPDATE`) plus a locking read of the services of exactly those
+workspaces. There two creates in two workspaces of one tenant may instead deadlock: one fails with a lock conflict (409
+`CONFLICT_001` on a page, `isRetryable()` on an import; the seeder retries it) and nothing of it is written. Keep the
+listener fast (no remote call while it holds the count): the locks last until the write commits.
+
+**Other tenants never wait (audit ZHO-L1).** On MySQL / MariaDB the bundle's own write units (*New service*, the imports,
+the seeder, the demo seed, the tenant and scope moves) open their transaction at READ COMMITTED
+(`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`, that transaction only; the session's level is untouched). InnoDB then
+locks the counted tenant's rows only, no index gap, so another tenant's service or workspace insert goes on while the
+count is held. Two exceptions keep REPEATABLE READ (the server default), where InnoDB also locks the gaps around the
+tenant's rows and another tenant's insert into a workspace whose id falls between them waits until the commit (or gets a
+409): a unit that runs inside a transaction your code already opened (the bundle never changes the isolation level of
+your transaction; open it at READ COMMITTED yourself if that matters), and a server with `binlog_format=STATEMENT`
+(which refuses InnoDB writes at READ COMMITTED). **Without tenancy** the count locks every workspace row: the counting
+writes of the whole instance (creates, imports, seeds, moves) and the workspace edits run one after the other while a
+listener counts, which is fine for a single-tenant host. The request's tenant SQL filter never narrows the count. Called on an event a host built itself without an
 entity manager, it throws `LogicException`. `ApiRequestRunCheckEvent` is
 dispatched after the request was authorised and validated, before any host secret is resolved: a `400` / `404` / `422`
 answer of the route comes first and asks nothing.

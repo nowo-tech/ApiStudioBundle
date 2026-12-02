@@ -31,6 +31,8 @@ final class ApiStudioWriteUnit
     {
         $connection = $manager->getConnection();
         $level      = $connection->getTransactionNestingLevel();
+        // Audit ZHO-L1: READ COMMITTED on MySQL / MariaDB when this unit opens the transaction (no gap locks).
+        CountingUnitIsolation::beforeBegin($connection);
         $connection->beginTransaction();
         try {
             $result = $write();

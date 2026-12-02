@@ -10,6 +10,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use InvalidArgumentException;
 use LogicException;
 use Nowo\ApiStudioBundle\Doctrine\ApiStudioEntityManagerResolver;
+use Nowo\ApiStudioBundle\Doctrine\CountingUnitIsolation;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
 use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Event\ApiWorkspaceMoveCheckEvent;
@@ -53,6 +54,8 @@ final readonly class WorkspaceScopeMover
         $manager  = $managers->entityManager();
         $limits   = $this->limits;
         try {
+            // Audit ZHO-L1: READ COMMITTED on MySQL / MariaDB when the runner opens the transaction (no gap locks).
+            CountingUnitIsolation::beforeBegin($manager->getConnection());
             $change = DoctrineTransactionRunner::forHostEntityManager($manager, $this->registry, $managers->managerName(), 1, $this->logger)
                 ->run(static function () use ($manager, $workspaceId, $to, $limits): ?array {
                     $workspace = $manager->find(ApiWorkspace::class, $workspaceId, LockMode::PESSIMISTIC_WRITE);
