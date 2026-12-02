@@ -15,9 +15,12 @@ use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
 use Nowo\ApiStudioBundle\Enum\ApiProtocol;
 use Nowo\ApiStudioBundle\Enum\AuthType;
 use Nowo\ApiStudioBundle\Enum\HttpMethod;
+use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Model\ImportResult;
 use Nowo\ApiStudioBundle\Repository\ApiFolderRepository;
 use Nowo\ApiStudioBundle\Security\FolderAccess;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Service\VariableSyntax;
 
 use function array_filter;
@@ -43,9 +46,15 @@ final class PostmanCollectionImporter
         private readonly ?ApiFolderRepository $folderRepository = null,
         private readonly ?FolderAccess $folderAccess = null,
         private readonly bool $scriptsImportable = false,
+        /** 1.26.0 (AS-LIMITS-1): ApiServiceCreateCheckEvent before an import creates its service; null = no check. */
+        private readonly ?ApiStudioLimitGuard $limits = null,
     ) {
     }
 
+    /**
+     * @throws ApiStudioLimitDeniedException when the import would create a service and ApiServiceCreateCheckEvent
+     *                                       refuses it (1.26.0); nothing was changed
+     */
     public function import(
         ApiWorkspace $workspace,
         string $content,
@@ -57,6 +66,12 @@ final class PostmanCollectionImporter
         $data = $this->parser->parse($content, $filename);
         if (($data['info']['schema'] ?? '') === '' && !isset($data['item'])) {
             throw new InvalidArgumentException('Unsupported Postman collection format.');
+        }
+
+        // 1.26.0: a collection becomes one new service unless it is imported into an existing one; asked before anything
+        // of it (collection variables included) is built or persisted.
+        if (!$targetService instanceof ApiService) {
+            $this->limits?->checkServiceCreate($workspace, 1, ApiServiceCreateCheckEvent::SOURCE_IMPORT_POSTMAN, $this->entityManager);
         }
 
         $result = new ImportResult();

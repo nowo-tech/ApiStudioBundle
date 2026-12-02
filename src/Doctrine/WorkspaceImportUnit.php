@@ -42,13 +42,19 @@ final class WorkspaceImportUnit
      * @template T
      *
      * @param callable(): T $import
+     * @param bool $readCommitted true when the import may count (limit checks asked)
      *
      * @return T
      */
-    public static function run(EntityManagerInterface $manager, ApiWorkspace $workspace, ?ApiService $service, callable $import): mixed
+    public static function run(EntityManagerInterface $manager, ApiWorkspace $workspace, ?ApiService $service, callable $import, bool $readCommitted = false): mixed
     {
         $connection = $manager->getConnection();
         $level      = $connection->getTransactionNestingLevel();
+        // Audit ZHO-L1 / ZHQ-I2: READ COMMITTED on MySQL / MariaDB when this unit opens the transaction (no gap locks),
+        // only when the caller can count; otherwise the host's default isolation stays.
+        if ($readCommitted) {
+            CountingUnitIsolation::beforeBegin($connection);
+        }
         $connection->beginTransaction();
         try {
             $manager->lock($workspace, LockMode::PESSIMISTIC_WRITE);

@@ -93,6 +93,36 @@ only when a failure closed it), and the seeder refuses to start over pending cha
 - **Events after the commit** (`ApiWorkspaceSeededEvent`, `ApiWorkspaceScopeChangedEvent`), ids only.
 - No HTTP, mail or file I/O under the locks.
 
+## Limit checks (1.26)
+
+- `serviceCount()` of `ApiServiceCreateCheckEvent` / `ApiWorkspaceMoveCheckEvent` (`Doctrine\TenantServiceCounter`) is
+  locked per tenant inside the write unit until it commits: PostgreSQL takes a transaction-scoped advisory lock on the
+  tenant key; MySQL / MariaDB lock the tenant's workspace rows `FOR UPDATE` (id order), then read the services of exactly
+  those workspaces with a locking read. While those rows are locked no service can be added to them (the foreign key
+  check of an insert waits for the parent row), and the locking read sees every row committed before the locks were
+  granted. A plain read could not be used under REPEATABLE READ: it may come from a snapshot older than the locks (a
+  read earlier in the unit, e.g. the seeder's services collection) and miss a racing create.
+- **Audit ZHO-L1**: on MySQL / MariaDB the counting write units (*New service*, the imports, `WorkspaceSeeder`, the demo
+  seed, `tenant:move`, `WorkspaceScopeMover`) open their own transaction, when a check dispatcher is wired (audit
+  ZHQ-I2: without one they keep the host's default isolation and send no extra statement), at READ COMMITTED
+  (`Doctrine\CountingUnitIsolation`: `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` right before the begin, that
+  transaction only). InnoDB then takes no gap locks, so another tenant's insert never waits for the count. Not inside a
+  transaction already open (the host's isolation level is never changed: REPEATABLE READ there also locks the gaps around
+  the tenant's rows, so another tenant's insert into a workspace whose id falls between them waits), and not with
+  `binlog_format=STATEMENT` (InnoDB refuses writes at READ COMMITTED there).
+  - **Audit ZHQ-I1**: the `SET TRANSACTION` is one-shot and is issued right before the unit begins. If the transaction
+    runner refuses before it begins (the host's entity manager has pending changes), the setting applies to the
+    session's next transaction, once. This is harmless: that transaction only runs at READ COMMITTED, and the
+    session's level is untouched.
+  - **Audit ZHQ-I3**: a transaction opened outside DBAL (a raw `START TRANSACTION` through `executeStatement`) is not
+    seen by DBAL's nesting counter, so MySQL answers error 1568 to the `SET` and the unit fails loudly; hosts must use
+    DBAL transactions.
+- Two counting writers in two workspaces of one tenant lock the other's workspace row the other way round on MySQL /
+  MariaDB: InnoDB rolls one back (deadlock). The seeder retries it (the limit check runs before the seed changes the
+  workspace entity, so the retry starts clean, audit ZHO-I4), the pages answer 409 `CONFLICT_001`, imports 409 +
+  `Retry-After`. Never more services than the limit.
+- Without tenancy every workspace row is locked: the counting writes of the instance run one after the other.
+
 ## Row versions of the edit forms (1.20)
 
 REQ-RUNTIME-003 rule 4 for the read-modify-write that spans two requests (render the form, save it):
@@ -200,6 +230,12 @@ REQ-RUNTIME-003 rule 4 for the read-modify-write that spans two requests (render
 - `tests/Integration/Privacy` (SQLite, 1.24): keyset batches, the folder row version, a caller's transaction joined and
   rolled back, schema fallback, purge batches, `maxBatches`, refusal inside a transaction. `tests/Unit/Privacy/BatchWriterTest.php`:
   retry outside a transaction only, the nesting level repaired.
+- `tests/Database/ServiceLimitRaceTest.php` and `ServiceLimitWritersTest.php` (1.26, the same three servers): a create
+  that waits for another create's committed service counts it and is refused; another tenant's service insert into an
+  interleaved workspace id goes through at once while a count is held (audit ZHO-L1: `ERR 1205` after the lock wait
+  before the fix on MySQL / MariaDB); two real counting writers (`Support/counting-writer.php`, the seeder in a second
+  process) racing for the last free place: one created, the other refused (or a `ConcurrencyConflict`), never above the
+  limit.
 - CI job **Databases** (DBAL 3 and DBAL 4) runs the race suite with `--fail-on-skipped`; locally `make test-with-db`.
 
 ## Host options
@@ -221,7 +257,9 @@ answer say `CONFLICT_002` when the host or another bundle committed earlier in t
   imports into one workspace no longer insert duplicates.)
 - Imports lock the workspace's environments with a locking read on the `workspace_id` index: under REPEATABLE READ
   (MySQL default) its next-key locks can also make an environment create of the neighbouring workspace id wait until
-  the import commits. READ COMMITTED is recommended.
+  the import commits. Since 1.26.0 an import that opens its own transaction runs at READ COMMITTED on MySQL / MariaDB when a check dispatcher
+  is wired (see *Limit checks* below), so this remains only inside a transaction the host opened at REPEATABLE READ, with
+  `binlog_format=STATEMENT`, or with no check dispatcher.
 - A unique violation inside an import is answered as an import error (422), never retried: the locks leave only the
   file itself as its cause. A writer outside Api Studio's pages (your own SQL) that stores an endpoint translation or a
   folder of the same service meanwhile also gets the import a 422; importing again then merges.

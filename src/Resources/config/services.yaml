@@ -170,6 +170,13 @@ services:
         arguments:
             $defaultEnvironmentNames: '%nowo_api_studio.environments%'
 
+    # 1.26.0 (AS-LIMITS-1): ApiServiceCreateCheckEvent / ApiRequestRunCheckEvent before a service is written or a
+    # request is sent (no dispatcher: no check).
+    Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard:
+        arguments:
+            $dispatcher: '@?event_dispatcher'
+            $authorization: '@?Nowo\ApiStudioBundle\Security\ApiStudioAuthorization'
+
     Nowo\ApiStudioBundle\Service\RequestExecutor:
         arguments:
             $timeoutSeconds: '%nowo_api_studio.ui.request_timeout_seconds%'

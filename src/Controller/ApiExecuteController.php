@@ -14,6 +14,8 @@ use Nowo\ApiStudioBundle\Enum\ApiProtocol;
 use Nowo\ApiStudioBundle\Enum\AuthType;
 use Nowo\ApiStudioBundle\Enum\HttpMethod;
 use Nowo\ApiStudioBundle\Event\ApiRequestExecutedEvent;
+use Nowo\ApiStudioBundle\Event\ApiRequestRunCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Model\ApiExecutionResult;
 use Nowo\ApiStudioBundle\Repository\ApiEndpointRepository;
 use Nowo\ApiStudioBundle\Repository\ApiEnvironmentRepository;
@@ -24,6 +26,7 @@ use Nowo\ApiStudioBundle\Security\ApiStudioAction;
 use Nowo\ApiStudioBundle\Security\ApiStudioAuthorization;
 use Nowo\ApiStudioBundle\Security\ApiStudioHistoryScope;
 use Nowo\ApiStudioBundle\Security\FolderAccess;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Service\FolderInheritanceResolver;
 use Nowo\ApiStudioBundle\Service\HistorySanitizer;
 use Nowo\ApiStudioBundle\Service\HostSecretResolver;
@@ -40,6 +43,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Symfony\Contracts\Service\Attribute\SubscribedService;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 use function array_intersect;
 use function array_key_exists;
@@ -63,6 +67,7 @@ use const PHP_URL_HOST;
 final class ApiExecuteController extends AbstractController
 {
     use AuthorizesTrait;
+    use LimitDeniedJsonTrait;
     use StudioEventsTrait;
 
     /**
@@ -77,6 +82,7 @@ final class ApiExecuteController extends AbstractController
             HostSecretResolver::class     => '?' . HostSecretResolver::class,
             'logger'                      => '?' . LoggerInterface::class,
             'event_dispatcher'            => '?' . EventDispatcherInterface::class,
+            'translator'                  => '?' . TranslatorInterface::class,
         ];
     }
 
@@ -87,6 +93,8 @@ final class ApiExecuteController extends AbstractController
         private readonly HistorySanitizer $historySanitizer,
         private readonly EntityManagerInterface $entityManager,
         private readonly ?FolderAccess $folderAccess = null,
+        /** 1.26.0 (AS-LIMITS-1): ApiRequestRunCheckEvent before the request is sent; null = no check. */
+        private readonly ?ApiStudioLimitGuard $limits = null,
     ) {
     }
 
@@ -206,6 +214,14 @@ final class ApiExecuteController extends AbstractController
             && is_string($payload['method'])
         ) {
             $methodOverride = HttpMethod::tryFrom(strtoupper($payload['method']));
+        }
+
+        // 1.26.0 (AS-LIMITS-1): the host's run check (e.g. the plan's run limit), once the request is authorised and
+        // valid, before any host secret is resolved or anything is sent: a refusal sends nothing and writes no history.
+        try {
+            $this->limits?->checkRequestRun($endpoint, ApiRequestRunCheckEvent::SOURCE_CONSOLE);
+        } catch (ApiStudioLimitDeniedException $denied) {
+            return $this->limitDeniedJson($denied);
         }
 
         // 1.13: host secret references of the stored secret variables, resolved here, per execution, for this actor.

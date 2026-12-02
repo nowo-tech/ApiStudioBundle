@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\ApiStudioBundle\Service;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Nowo\ApiStudioBundle\Doctrine\ApiStudioWriteUnit;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
 use Nowo\ApiStudioBundle\Entity\ApiEndpointTranslation;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironment;
@@ -16,6 +17,8 @@ use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
 use Nowo\ApiStudioBundle\Enum\ApiProtocol;
 use Nowo\ApiStudioBundle\Enum\AuthType;
 use Nowo\ApiStudioBundle\Enum\HttpMethod;
+use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Repository\ApiServiceRepository;
 use Nowo\ApiStudioBundle\Repository\ApiWorkspaceRepository;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
@@ -26,35 +29,65 @@ use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenantContext;
  */
 final class DemoSeedService
 {
+    /** Slugs of the services the demo workspace holds (1.26.0: counted for ApiServiceCreateCheckEvent). */
+    public const SERVICE_SLUGS = ['jsonplaceholder', 'linkedin', 'google_translate', 'catastro_soap', 'catastro_callejero_soap', 'catastro_rest'];
+
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly ApiWorkspaceRepository $workspaceRepository,
         private readonly ApiServiceRepository $serviceRepository,
         private readonly ?ApiStudioTenantContext $tenantContext = null,
+        /** 1.26.0 (AS-LIMITS-1): ApiServiceCreateCheckEvent before anything is written; null = no check. */
+        private readonly ?ApiStudioLimitGuard $limits = null,
     ) {
     }
 
+    /**
+     * @throws ApiStudioLimitDeniedException when ApiServiceCreateCheckEvent refuses the services the demo would add
+     *                                       (1.26.0); nothing was written (not even the `$fresh` removal)
+     */
     public function seed(bool $fresh = false): void
     {
-        if ($fresh) {
-            // With tenancy only the current tenant's workspaces are removed.
-            foreach ($this->workspaceRepository->findBy($this->tenantCriteria()) as $existing) {
-                $this->entityManager->remove($existing);
+        // 1.26.0: one write unit, so the limit check (and its locked serviceCount()) runs inside it.
+        ApiStudioWriteUnit::run($this->entityManager, function () use ($fresh): void {
+            $this->checkServiceLimit($fresh);
+            if ($fresh) {
+                // With tenancy only the current tenant's workspaces are removed.
+                foreach ($this->workspaceRepository->findBy($this->tenantCriteria()) as $existing) {
+                    $this->entityManager->remove($existing);
+                }
+
+                $this->entityManager->flush();
             }
 
-            $this->entityManager->flush();
+            $workspace = $this->ensureReferenceWorkspace();
+            $this->ensureEnvironments($workspace);
+
+            $this->seedJsonPlaceholder($workspace);
+            $this->seedLinkedIn($workspace);
+            $this->seedGoogleTranslate($workspace);
+            $this->seedCatastroSoap($workspace);
+            $this->seedCatastroRest($workspace);
+        }, $this->limits?->asksChecks() === true);
+    }
+
+    /**
+     * 1.26.0 (AS-LIMITS-1): asks for the demo services that do not exist yet (all of them with `$fresh`, which removes
+     * the tenant's workspaces first), before anything is removed or written.
+     */
+    private function checkServiceLimit(bool $fresh): void
+    {
+        if (!$this->limits instanceof ApiStudioLimitGuard) {
+            return;
         }
 
-        $workspace = $this->ensureReferenceWorkspace();
-        $this->ensureEnvironments($workspace);
-
-        $this->seedJsonPlaceholder($workspace);
-        $this->seedLinkedIn($workspace);
-        $this->seedGoogleTranslate($workspace);
-        $this->seedCatastroSoap($workspace);
-        $this->seedCatastroRest($workspace);
-
-        $this->entityManager->flush();
+        $workspace = $fresh ? null : $this->workspaceRepository->findOneBy(['slug' => 'demo'] + $this->tenantCriteria());
+        $missing   = 0;
+        foreach (self::SERVICE_SLUGS as $slug) {
+            $missing += $workspace instanceof ApiWorkspace && $this->serviceRepository->findOneBy(['workspace' => $workspace, 'slug' => $slug]) instanceof ApiService ? 0 : 1;
+        }
+        $tenant = $this->tenantContext?->current() ?? ApiStudioTenant::instance();
+        $this->limits->checkServiceCreateFor($workspace?->getId(), $tenant, null, $missing, ApiServiceCreateCheckEvent::SOURCE_DEMO_SEED, $this->entityManager);
     }
 
     private function ensureReferenceWorkspace(): ApiWorkspace

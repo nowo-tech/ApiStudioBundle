@@ -4,6 +4,7 @@
 
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020)
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020-1)
+- [To 1.26.0](#to-1260)
 - [To 1.25.0](#to-1250)
 - [To 1.24.0](#to-1240)
   - [To 1.24.0](#to-1240-1)
@@ -98,6 +99,37 @@ No breaking changes. **No application upgrade steps.**
 ```bash
 composer update nowo-tech/api-studio-bundle
 ```
+
+## To 1.26.0
+
+From **1.25.x**: a minor release, no breaking change, no schema change.
+
+```bash
+composer update nowo-tech/api-studio-bundle
+```
+
+**Limit checks (AS-LIMITS-1).** A host that enforced plan limits by intercepting routes (a `kernel.controller` listener on
+`service_new`, `io_import_openapi`, `io_import_postman`, `execute`, `script_send_request`) can listen to
+`ApiServiceCreateCheckEvent` and `ApiRequestRunCheckEvent` instead and drop its route list: every entry point that adds a
+service or sends a request asks them, the seed API and the demo command included (see [USAGE](USAGE.md#limit-checks-126)).
+Without a listener nothing changes. A host calling `WorkspaceSeeder::seed()` may now get
+`ApiStudioLimitDeniedException` when its own listener refuses. A host running the server script runner **must** pass
+`ScriptRunRequest::$target` for its limits to apply to `pm.sendRequest` (a refused call hands the script
+`{error: ...}`; a run without a target is not checked and logs a `notice` once per run). Compare
+`$event->serviceCount() + $event->count` with your limit instead of counting yourself: it is locked per tenant inside
+the write unit. Moving a workspace to another tenant or scope is not a create: refuse it on the new
+`ApiWorkspaceMoveCheckEvent` (`serviceCount()` of the target tenant + `movedServices`). `WorkspaceScopeMover::move()`
+may now throw `ApiStudioLimitDeniedException`, and `nowo:api-studio:tenant:move` may fail with the reason, when your
+listener refuses. Rebuild `api-tester.js` if you build your own copy.
+
+**MySQL / MariaDB: READ COMMITTED for the counting writes, only when a check dispatcher is wired.** *New service*,
+the imports, `WorkspaceSeeder`, the demo seed, `tenant:move` and `WorkspaceScopeMover` now open their own transaction with
+`SET TRANSACTION ISOLATION LEVEL READ COMMITTED` (that transaction only; your session's level is untouched), so the
+locked `serviceCount()` never makes another tenant wait. A host with no limit listener (no event dispatcher wired to the
+bundle's limit guard) keeps its default isolation and gets no extra round trip. Nothing changes when they run inside a transaction you opened
+(its isolation level stays yours) or when the server logs statements (`binlog_format=STATEMENT`). A host listener that
+runs inside these units (the check events, Doctrine listeners of their flush) sees rows committed by others since its
+previous statement, as on PostgreSQL. Keep check listeners fast: the count's locks last until the write commits.
 
 ## To 1.25.0
 

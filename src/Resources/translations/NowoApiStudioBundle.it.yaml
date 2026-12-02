@@ -173,6 +173,9 @@ import.submit: Importa
 import.help: Carica JSON, YAML o .env (solo variabili). OpenAPI 3.x e Swagger 2.0 supportati per l'importazione API.
 import.error: Importazione fallita. Controlla il formato del file e riprova.
 import.error.busy: 'Qualcun altro sta modificando questo spazio di lavoro: riprova tra un momento.'
+limit.service_create_denied: 'Il servizio non è stato creato: è stato raggiunto un limite del tuo account. Non è stato salvato nulla.'
+limit.request_run_denied: 'La richiesta non è stata inviata: è stato raggiunto un limite del tuo account.'
+limit.workspace_move_denied: 'Lo spazio di lavoro non è stato spostato: è stato raggiunto un limite dell''account. Non è stato modificato nulla.'
 import.openapi.title: Importa OpenAPI / Swagger
 import.openapi.service_title: Importa OpenAPI nel servizio
 import.openapi.service_short: Importa OpenAPI

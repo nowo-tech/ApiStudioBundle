@@ -12,9 +12,12 @@ use Nowo\ApiStudioBundle\Entity\ApiService;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
 use Nowo\ApiStudioBundle\Enum\ApiProtocol;
 use Nowo\ApiStudioBundle\Enum\HttpMethod;
+use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Model\ImportResult;
 use Nowo\ApiStudioBundle\Repository\ApiFolderRepository;
 use Nowo\ApiStudioBundle\Security\FolderAccess;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 
 use function in_array;
 use function is_array;
@@ -40,9 +43,15 @@ final class OpenApiImporter
         private readonly int $maxDepth = 8,
         private readonly ?ApiFolderRepository $folderRepository = null,
         private readonly ?FolderAccess $folderAccess = null,
+        /** 1.26.0 (AS-LIMITS-1): ApiServiceCreateCheckEvent before an import creates its service; null = no check. */
+        private readonly ?ApiStudioLimitGuard $limits = null,
     ) {
     }
 
+    /**
+     * @throws ApiStudioLimitDeniedException when the import would create a service and ApiServiceCreateCheckEvent
+     *                                       refuses it (1.26.0); nothing was changed
+     */
     public function import(
         ApiWorkspace $workspace,
         string $content,
@@ -50,16 +59,19 @@ final class OpenApiImporter
         ?ApiService $targetService = null,
     ): ImportResult {
         $data = $this->parser->parse($content, $filename);
-
-        if (isset($data['swagger'])) {
-            return $this->importSwagger2($workspace, $data, $targetService);
+        if (!isset($data['swagger']) && !isset($data['openapi'])) {
+            throw new InvalidArgumentException('Unsupported document: expected openapi or swagger root key.');
         }
 
-        if (isset($data['openapi'])) {
-            return $this->importOpenApi3($workspace, $data, $targetService);
+        // 1.26.0: a document becomes one new service unless it is imported into an existing one; asked before anything
+        // of it is built or persisted.
+        if (!$targetService instanceof ApiService) {
+            $this->limits?->checkServiceCreate($workspace, 1, ApiServiceCreateCheckEvent::SOURCE_IMPORT_OPENAPI, $this->entityManager);
         }
 
-        throw new InvalidArgumentException('Unsupported document: expected openapi or swagger root key.');
+        return isset($data['swagger'])
+            ? $this->importSwagger2($workspace, $data, $targetService)
+            : $this->importOpenApi3($workspace, $data, $targetService);
     }
 
     /** @param array<string, mixed> $data */

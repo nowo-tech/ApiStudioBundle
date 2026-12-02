@@ -10,13 +10,17 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use InvalidArgumentException;
 use Nowo\ApiStudioBundle\Doctrine\ApiStudioEntityManagerResolver;
+use Nowo\ApiStudioBundle\Doctrine\CountingUnitIsolation;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironment;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironmentVariable;
 use Nowo\ApiStudioBundle\Entity\ApiService;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
+use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Event\ApiWorkspaceSeededEvent;
 use Nowo\ApiStudioBundle\Scope\WorkspaceScope;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\TransactionDoctrine\DoctrineTransactionRunner;
 use Nowo\TransactionDoctrine\TransientFailureClassifier;
@@ -66,9 +70,15 @@ final readonly class WorkspaceSeeder
         private TransientFailureClassifier $classifier = new TransientFailureClassifier(),
         /** Pause between two attempts, upper bound in microseconds (full jitter from 0). */
         private int $backoffMicroseconds = 50_000,
+        /** 1.26.0 (AS-LIMITS-1): ApiServiceCreateCheckEvent before the seed's new services are flushed; null = no check. */
+        private ?ApiStudioLimitGuard $limits = null,
     ) {
     }
 
+    /**
+     * @throws ApiStudioLimitDeniedException when ApiServiceCreateCheckEvent refuses the services the seed would add
+     *                                       (1.26.0): the attempt rolled back, nothing committed, not retried
+     */
     public function seed(WorkspaceSeed $seed): WorkspaceSeedResult
     {
         $this->assertSeedable($seed);
@@ -82,8 +92,12 @@ final readonly class WorkspaceSeeder
             $stats   = new SeedStats();
             try {
                 // Looked up before the transaction: the lock below is then the first read of the transaction, so on
-                // MySQL / MariaDB (REPEATABLE READ) the rows read after it are not older than the lock.
-                $existing    = $this->existingId($manager, $seed);
+                // MySQL / MariaDB (REPEATABLE READ in a host's transaction) the rows read after it are not older than
+                // the lock. Audit ZHO-L1 / ZHQ-I2: when the runner opens the transaction and a limit check can count, READ COMMITTED (no gap locks).
+                $existing = $this->existingId($manager, $seed);
+                if ($this->limits?->asksChecks() === true) {
+                    CountingUnitIsolation::beforeBegin($manager->getConnection());
+                }
                 $workspaceId = DoctrineTransactionRunner::forHostEntityManager($manager, $this->registry, $managers->managerName(), 1, $this->logger)
                     ->run(fn (): int => $this->apply($manager, $seed, $existing, $stats));
             } catch (UniqueConstraintViolationException|TransientStorageFailure $failure) {
@@ -137,6 +151,20 @@ final readonly class WorkspaceSeeder
             $stats->workspaceCreated = true;
         }
 
+        // 1.26.0 (AS-LIMITS-1): the services this seed adds (a slug the workspace has is updated, adds nothing), asked
+        // under the workspace lock and before the flush; a refusal rolls the whole attempt back. Asked before the
+        // workspace is changed (audit ZHO-I4): a refusal or a lock conflict there (a deadlock of two counting writers
+        // on MySQL / MariaDB) leaves the entity as loaded, so the retry starts clean and no later flush of the
+        // caller's manager writes a refused seed's name.
+        $existingSlugs = [];
+        foreach ($workspace->getServices() as $service) {
+            $existingSlugs[$service->getSlug()] = true;
+        }
+        $newServices = 0;
+        foreach ($seed->services as $serviceSeed) {
+            $newServices += isset($existingSlugs[$serviceSeed->slug]) ? 0 : 1;
+        }
+        $this->limits?->checkServiceCreate($workspace, $newServices, ApiServiceCreateCheckEvent::SOURCE_SEED, $manager);
         // @igor-ignore - Doctrine entity loaded or built for this attempt, not a shared service.
         $workspace->setName($seed->name)->setDescription($seed->description);
         foreach ($seed->services as $serviceSeed) {

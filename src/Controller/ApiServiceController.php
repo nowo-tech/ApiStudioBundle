@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Nowo\ApiStudioBundle\Controller;
 
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Nowo\ApiStudioBundle\Concurrency\StaleEditException;
+use Nowo\ApiStudioBundle\Doctrine\CountingUnitIsolation;
+use Nowo\ApiStudioBundle\Doctrine\WorkspaceImportUnit;
 use Nowo\ApiStudioBundle\Entity\ApiFolder;
 use Nowo\ApiStudioBundle\Entity\ApiService;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
+use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
+use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
 use Nowo\ApiStudioBundle\Event\ApiStudioResourceChangedEvent;
 use Nowo\ApiStudioBundle\Form\ApiServiceFormType;
 use Nowo\ApiStudioBundle\Form\CsrfOnlyType;
@@ -18,6 +23,7 @@ use Nowo\ApiStudioBundle\Repository\ApiServiceRepository;
 use Nowo\ApiStudioBundle\Repository\ApiWorkspaceRepository;
 use Nowo\ApiStudioBundle\Security\ApiStudioAction;
 use Nowo\ApiStudioBundle\Security\FolderAccess;
+use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Service\EnvironmentContextBuilder;
 use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
 use Nowo\UiKitBundle\Dialog\RemoteDialogTarget;
@@ -25,6 +31,7 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormFactoryInterface;
+use Symfony\Component\Form\FormInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -47,6 +54,8 @@ final class ApiServiceController extends AbstractController
         private readonly ?FolderAccess $folderAccess = null,
         private readonly bool $foldersEnabled = false,
         private readonly ?RemoteDialogResponder $remoteDialog = null,
+        /** 1.26.0 (AS-LIMITS-1): ApiServiceCreateCheckEvent inside the New service write unit, before the flush; null = no check. */
+        private readonly ?ApiStudioLimitGuard $limits = null,
     ) {
     }
 
@@ -64,29 +73,67 @@ final class ApiServiceController extends AbstractController
     public function new(Request $request, int $workspaceId): Response
     {
         $workspace = $this->requireWorkspace($workspaceId, ApiStudioAction::WorkspaceEdit);
-        $service   = new ApiService('New service', 'new_service');
-        // @igor-ignore - HTTP handler delegates to services; no controller worker state.
-        $workspace->addService($service);
+        // ZHM-L1: only the owning side until the write unit (the form's slug check needs the workspace). The workspace's
+        // services collection cascades persist, so a service added to it before the limit check would be written by any
+        // later flush of this entity manager, even after a refusal.
+        $service = (new ApiService('New service', 'new_service'))->setWorkspace($workspace);
 
         $form = $this->createForm(ApiServiceFormType::class, $service, ['scripts' => $this->authorization()->can(ApiStudioAction::WorkspaceEditScripts, $workspace)]);
         $form->handleRequest($request);
 
-        if ($form->isSubmitted() && $form->isValid()) {
-            $this->entityManager->persist($service);
-            if ($this->flushUnlessSlugTaken($form)) {
-                $this->resourceChanged(ApiStudioResourceChangedEvent::TYPE_SERVICE, $service->getId(), $workspace->getId(), ApiStudioResourceChangedEvent::ACTION_CREATED);
-                $this->flash('success', 'flash.created');
+        if ($form->isSubmitted() && $form->isValid() && $this->createService($form, $workspace, $service)) {
+            $this->resourceChanged(ApiStudioResourceChangedEvent::TYPE_SERVICE, $service->getId(), $workspace->getId(), ApiStudioResourceChangedEvent::ACTION_CREATED);
+            $this->flash('success', 'flash.created');
 
-                return $this->redirectToRoute('nowo_api_studio_service_show', [
-                    'workspaceId' => $workspaceId,
-                    'id'          => $service->getId(),
-                ]);
-            }
+            return $this->redirectToRoute('nowo_api_studio_service_show', [
+                'workspaceId' => $workspaceId,
+                'id'          => $service->getId(),
+            ]);
         }
 
         return $this->renderPage('@NowoApiStudioBundle/service/form.html.twig', [
             'page' => $this->pages()->serviceForm($workspace, null, $form->createView()),
         ], new Response(status: $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK));
+    }
+
+    /**
+     * The *New service* write unit (1.26.0, audit ZHM-L2): one transaction that locks the workspace row
+     * (`SELECT … FOR UPDATE`, as {@see WorkspaceImportUnit}), asks
+     * ApiServiceCreateCheckEvent, then attaches, persists and flushes the service. A host listener that locks or counts
+     * its own rows there holds them until the insert commits, so concurrent creates are counted one after the other.
+     *
+     * False when not created: a refusal (e.g. the plan's service limit) rolls back and flashes the bundle's translated
+     * message, a taken slug rolls back with the form error; either way the form is answered again with 422 and the
+     * service is detached from the workspace (audit ZHM-L1), so no later flush writes it. Any other failure rolls back
+     * (savepoint-aware) and propagates, also detached.
+     *
+     * @param FormInterface<mixed> $form
+     */
+    private function createService(FormInterface $form, ApiWorkspace $workspace, ApiService $service): bool
+    {
+        $created = false;
+        try {
+            // Audit ZHO-L1 / ZHQ-I2: READ COMMITTED on MySQL / MariaDB when the save opens the transaction (no gap
+            // locks), only when a limit check can count.
+            if ($this->limits?->asksChecks() === true) {
+                CountingUnitIsolation::beforeBegin($this->entityManager->getConnection());
+            }
+            $created = $this->saveNew($form, function () use ($workspace, $service): void {
+                $this->entityManager->lock($workspace, LockMode::PESSIMISTIC_WRITE);
+                $this->limits?->checkServiceCreate($workspace, 1, ApiServiceCreateCheckEvent::SOURCE_NEW_SERVICE, $this->entityManager);
+                $workspace->addService($service);
+                $this->entityManager->persist($service);
+            });
+        } catch (ApiStudioLimitDeniedException $denied) {
+            $this->flash('error', $denied->messageKey());
+        } finally {
+            if (!$created) {
+                // The collection only: removeService() would also touch() the workspace.
+                $workspace->getServices()->removeElement($service);
+            }
+        }
+
+        return $created;
     }
 
     #[Route('/{id}', name: 'show', requirements: ['workspaceId' => '\d+', 'id' => '\d+'], methods: ['GET'])]

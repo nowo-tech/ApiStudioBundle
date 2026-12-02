@@ -17,8 +17,9 @@ use function stream_set_timeout;
 use const PHP_BINARY;
 
 /**
- * A second database session in its own PHP process (second-connection.php), so a test can make it hold locks and
- * block while the test's own connection runs (copied from transaction-doctrine's real-database suite).
+ * A second database session in its own PHP process (second-connection.php, or counting-writer.php), so a test can
+ * make it hold locks and block while the test's own connection runs (copied from transaction-doctrine's real-database
+ * suite).
  */
 final class SecondConnection
 {
@@ -31,11 +32,15 @@ final class SecondConnection
     /** @var array<int, resource> */
     private array $pipes;
 
-    public function __construct(string $url)
+    /**
+     * @param string $script the helper process: second-connection.php (raw statements) or counting-writer.php (1.26.0,
+     *                       the bundle's seeder as a second counting writer)
+     */
+    public function __construct(string $url, string $script = __DIR__ . '/second-connection.php')
     {
         // Test-only helper process; every read below is bounded by stream_set_timeout().
         // @phpstan-ignore frankenphp.classic.noUnlimitedIoTimeout
-        $process = proc_open([PHP_BINARY, __DIR__ . '/second-connection.php', $url], [0 => ['pipe', 'r'], 1 => ['pipe', 'w']], $pipes);
+        $process = proc_open([PHP_BINARY, $script, $url], [0 => ['pipe', 'r'], 1 => ['pipe', 'w']], $pipes);
 
         if (!is_resource($process)) {
             throw new RuntimeException('Could not start the second database session.');
@@ -66,6 +71,14 @@ final class SecondConnection
     public function send(string $sql): void
     {
         fwrite($this->pipes[0], 'SQL ' . $sql . "\n");
+    }
+
+    /**
+     * Sends one raw command line without waiting (counting-writer.php's SEED); read its answers with await().
+     */
+    public function command(string $line): void
+    {
+        fwrite($this->pipes[0], $line . "\n");
     }
 
     /**

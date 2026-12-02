@@ -92,6 +92,10 @@ type ExecuteResponse = {
   duration_ms?: number;
   success?: boolean;
   error_message?: string | null;
+  /** Error answers of the route (e.g. 1.26.0: a run refused by the host's limit check, 403 `{error, code}`). */
+  error?: string;
+  code?: string;
+  message?: string;
 };
 
 /** Response headers (already masked by the server) as a flat string map for `pm.response.headers` (1.15). */
@@ -1358,6 +1362,10 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify(payload),
       });
       const data = (await response.json()) as ExecuteResponse;
+      if (!response.ok && typeof data.error === 'string') {
+        // Nothing was sent (refused run, invalid override, ...): show the route's message instead of an empty response.
+        throw new Error(typeof data.message === 'string' ? data.message : data.error);
+      }
       const status = data.response_status != null ? data.response_status : 'ERR';
       const ok = Boolean(data.success);
 
