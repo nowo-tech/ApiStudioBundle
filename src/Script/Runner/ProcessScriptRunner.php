@@ -70,6 +70,12 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
     public const RUNNER_PLACEHOLDER = '{runner}';
     public const MEMORY_PLACEHOLDER = '{memory_mb}';
 
+    /**
+     * 1.27.0 (Beacon Q-AS-1): reason code of a pm.sendRequest refused because the run has no target while an
+     * {@see ApiRequestRunCheckEvent} listener is wired (logged; also the `code` of the refusal sent to the sidecar).
+     */
+    public const REASON_TARGET_MISSING = 'run_target_missing';
+
     /** Environment variables handed to the sidecar (everything else is removed). */
     private const KEPT_ENVIRONMENT = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'DENO_DIR'];
 
@@ -139,6 +145,9 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
         $pending   = $this->encode($this->runMessage($request, $nonce));
         // Audit ZHM-I1: a run without a target cannot be checked; said once, at its first pm.sendRequest.
         $unchecked = !$request->target instanceof ScriptRunTarget && $this->limits instanceof ApiStudioLimitGuard && $this->limits->asksChecks();
+        // 1.27.0 (Beacon Q-AS-1, fail closed): with a run-check listener wired, a run without a target is refused
+        // instead of being sent unchecked.
+        $refuseUnchecked = $unchecked && $this->limits->hasRunCheckListeners();
 
         while (true) {
             $status = proc_get_status($process);
@@ -177,9 +186,15 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
                 if (($message['kind'] ?? null) === 'sendRequest' && is_int($message['id'] ?? null)) {
                     if ($unchecked) {
                         $unchecked = false;
-                        $this->logger?->notice('Api Studio server script run without a ScriptRunRequest target: its pm.sendRequest calls skip ApiRequestRunCheckEvent (pass a target to enforce run limits).');
+                        if ($refuseUnchecked) {
+                            $this->logger?->warning('Api Studio server script run without a ScriptRunRequest target: its pm.sendRequest calls are refused because an ApiRequestRunCheckEvent listener is wired (pass a target).', ['bundle' => 'api_studio', 'reason' => self::REASON_TARGET_MISSING]);
+                        } else {
+                            $this->logger?->notice('Api Studio server script run without a ScriptRunRequest target: its pm.sendRequest calls skip ApiRequestRunCheckEvent (pass a target to enforce run limits).');
+                        }
                     }
-                    $pending .= $this->encode($this->sendResult($message, $nonce, $budget, $deadline, $request->target));
+                    $pending .= $this->encode($refuseUnchecked
+                        ? $this->refusedResult($message, $nonce)
+                        : $this->sendResult($message, $nonce, $budget, $deadline, $request->target));
                     // A pm.sendRequest call may use up the run's time: stop as soon as it has.
                     if (hrtime(true) > $deadline) {
                         return ScriptRunResult::unchanged($request, ScriptRunStatus::TimedOut, sprintf('Scripts exceeded the %d ms time limit.', $limits->timeMs));
@@ -207,6 +222,21 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
         $chunk = @fread($pipe, max(1, min(self::CHUNK, $max)));
 
         return is_string($chunk) ? $chunk : '';
+    }
+
+    /**
+     * 1.27.0 (Beacon Q-AS-1): the answer to a pm.sendRequest of a run without a target while a run-check listener is
+     * wired: the same generic refusal as a denied run check, with the stable {@see REASON_TARGET_MISSING} code.
+     *
+     * @param array<mixed> $message
+     *
+     * @return array<string, mixed>
+     */
+    private function refusedResult(array $message, string $nonce): array
+    {
+        $denied = new ApiStudioLimitDeniedException(ApiStudioLimitDeniedException::CHECK_REQUEST_RUN, self::REASON_TARGET_MISSING);
+
+        return ['v' => 1, 'kind' => 'sendResult', 'nonce' => $nonce, 'id' => $message['id'], 'error' => 'pm.sendRequest: ' . $denied->getMessage(), 'code' => $denied->reason];
     }
 
     /**

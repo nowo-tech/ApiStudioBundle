@@ -43,10 +43,10 @@ trait PrivacyOrmTrait
         return $config;
     }
 
-    private function privacyManager(Connection $connection, bool $historyActor = true, bool $folders = true): EntityManagerInterface
+    private function privacyManager(Connection $connection, bool $historyActor = true, bool $folders = true, bool $runner = false): EntityManagerInterface
     {
         $em = new EntityManager($connection, $this->privacyConfiguration(), new EventManager());
-        $em->getEventManager()->addEventListener(Events::loadClassMetadata, new TablePrefixSubscriber('api_studio_', false, $historyActor, $folders));
+        $em->getEventManager()->addEventListener(Events::loadClassMetadata, new TablePrefixSubscriber('api_studio_', false, $historyActor, $folders, runner: $runner));
 
         return $em;
     }
@@ -62,11 +62,11 @@ trait PrivacyOrmTrait
 
     /**
      * A registry over $connection (SQLite in memory by default) whose manager maps the history actor and the folders
-     * as asked; the schema is (re)created unless $createSchema is false.
+     * as asked (and the 1.27.0 run tables with $runner); the schema is (re)created unless $createSchema is false.
      */
-    private function privacyRegistry(?Connection $connection = null, bool $historyActor = true, bool $folders = true, bool $createSchema = true): ScopeManagerRegistry
+    private function privacyRegistry(?Connection $connection = null, bool $historyActor = true, bool $folders = true, bool $createSchema = true, bool $runner = false): ScopeManagerRegistry
     {
-        $registry = new ScopeManagerRegistry($connection ?? $this->sqliteConnection(), fn (Connection $connection): EntityManagerInterface => $this->privacyManager($connection, $historyActor, $folders));
+        $registry = new ScopeManagerRegistry($connection ?? $this->sqliteConnection(), fn (Connection $connection): EntityManagerInterface => $this->privacyManager($connection, $historyActor, $folders, $runner));
         if ($createSchema) {
             $em       = $this->privacyEntityManager($registry);
             $tool     = new SchemaTool($em);

@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace Nowo\ApiStudioBundle\Ui;
 
+use Nowo\ApiStudioBundle\Entity\ApiAssertion;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironment;
 use Nowo\ApiStudioBundle\Entity\ApiFolder;
+use Nowo\ApiStudioBundle\Entity\ApiRun;
 use Nowo\ApiStudioBundle\Entity\ApiService;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
+use Nowo\ApiStudioBundle\Enum\AssertionType;
+use Nowo\ApiStudioBundle\Enum\RunStatus;
 use Nowo\ApiStudioBundle\Scope\ScopeLabelProviderInterface;
 use Nowo\ApiStudioBundle\Scope\WorkspaceScope;
 use Nowo\ApiStudioBundle\Security\ApiStudioAction;
@@ -53,6 +57,7 @@ final readonly class ApiStudioPageFactory
         private ?ApiStudioAuthorization $authorization = null,
         private bool $foldersEnabled = false,
         private ?ScopeLabelProviderInterface $scopeLabels = null,
+        private bool $runnerEnabled = false,
     ) {
     }
 
@@ -140,6 +145,7 @@ final readonly class ApiStudioPageFactory
                     $this->permitted('nowo_api_studio_environment_new', $workspace) ? new Action('create', ApiStudioPages::label('action.new_environment'), $this->url('nowo_api_studio_environment_new', ['workspaceId' => $id]), variant: $this->headerVariant() === 'primary' ? null : 'secondary') : null,
                     $this->permitted('nowo_api_studio_environment_index', $workspace) ? new Action('custom', ApiStudioPages::label('section.environments'), $this->url('nowo_api_studio_environment_index', ['workspaceId' => $id])) : null,
                     $this->permitted('nowo_api_studio_io_hub', $workspace) ? new Action('import', ApiStudioPages::label('import_export.hub_title'), $this->url('nowo_api_studio_io_hub', ['workspaceId' => $id])) : null,
+                    $this->runsAction($workspace),
                     $this->permitted('nowo_api_studio_workspace_edit', $workspace) ? Action::edit($this->url('nowo_api_studio_workspace_edit', ['id' => $id]), ApiStudioPages::label('action.edit')) : null,
                 ]),
                 $this->workspaceCrumbs($workspace, false),
@@ -258,6 +264,8 @@ final readonly class ApiStudioPageFactory
                     $this->permitted('nowo_api_studio_endpoint_new', $workspace) ? new Action('create', ApiStudioPages::label('action.new_endpoint'), $this->url('nowo_api_studio_endpoint_new', ['workspaceId' => $wid, 'serviceId' => $service->getId()]), variant: $this->headerVariant(), attributes: ['data-testid' => 'api-studio-new-endpoint']) : null,
                     $this->foldersEnabled && $this->permitted('nowo_api_studio_folder_new', $workspace) ? new Action('create', ApiStudioPages::label('action.new_folder'), $this->url('nowo_api_studio_folder_new', ['workspaceId' => $wid, 'serviceId' => $service->getId()]), variant: $this->headerVariant() === 'primary' ? null : 'secondary', attributes: ['data-testid' => 'api-studio-new-folder']) : null,
                     $this->permitted('nowo_api_studio_environment_index', $workspace) ? new Action('custom', ApiStudioPages::label('section.environments'), $this->url('nowo_api_studio_environment_index', ['workspaceId' => $wid])) : null,
+                    $this->runnerEnabled && $this->permitted('nowo_api_studio_run_start', $workspace) ? new Action('run', ApiStudioPages::label('action.run_collection'), $this->url('nowo_api_studio_run_start', ['workspaceId' => $wid, 'serviceId' => $service->getId()]), attributes: ['data-testid' => 'api-studio-run-collection']) : null,
+                    $this->runsAction($workspace),
                     $this->permitted('nowo_api_studio_service_edit', $workspace) ? Action::edit($this->url('nowo_api_studio_service_edit', ['workspaceId' => $wid, 'id' => $service->getId()]), ApiStudioPages::label('action.edit')) : null,
                 ]),
                 [...$this->workspaceCrumbs($workspace), new Crumb($service->getName())],
@@ -375,6 +383,7 @@ final readonly class ApiStudioPageFactory
                 $endpoint->getMethod()->value . ' ' . $endpoint->getPath(),
                 self::actions([
                     $this->permitted('nowo_api_studio_environment_index', $workspace) ? new Action('custom', ApiStudioPages::label('section.environments'), $this->url('nowo_api_studio_environment_index', ['workspaceId' => $wid])) : null,
+                    $this->runnerEnabled && $this->permitted('nowo_api_studio_assertion_index', $workspace) ? new Action('custom', ApiStudioPages::label('section.assertions'), $this->url('nowo_api_studio_assertion_index', ['workspaceId' => $wid, 'serviceId' => $service->getId(), 'endpointId' => $endpoint->getId()]), attributes: ['data-testid' => 'api-studio-assertions']) : null,
                     $this->permitted('nowo_api_studio_endpoint_edit', $workspace) ? Action::edit($this->url('nowo_api_studio_endpoint_edit', ['workspaceId' => $wid, 'serviceId' => $service->getId(), 'id' => $endpoint->getId()]), ApiStudioPages::label('action.edit')) : null,
                 ]),
                 [...$this->serviceCrumbs($workspace, $service), ...$this->folderCrumbs($endpoint->getFolder()), new Crumb($endpoint->getName())],
@@ -610,6 +619,184 @@ final readonly class ApiStudioPageFactory
     }
 
     /**
+     * Assertions of an endpoint (1.27.0, spec 004 US1): the test cases the run report and the console evaluate.
+     *
+     * @param iterable<ApiAssertion> $assertions
+     */
+    public function assertionIndex(ApiWorkspace $workspace, ApiService $service, ApiEndpoint $endpoint, iterable $assertions): ListPage
+    {
+        $base    = ['workspaceId' => $workspace->getId(), 'serviceId' => $service->getId(), 'endpointId' => $endpoint->getId()];
+        $canEdit = $this->permitted('nowo_api_studio_assertion_edit', $workspace);
+        $rows    = [];
+        foreach ($assertions as $assertion) {
+            $rows[] = [
+                'id'       => $assertion->getId(),
+                'type'     => $assertion->getType()->value,
+                'target'   => $assertion->getTarget(),
+                'operator' => $assertion->getOperator()->value,
+                'expected' => $assertion->getType() === AssertionType::JsonSchema ? null : $assertion->getExpected(),
+                'enabled'  => $assertion->isEnabled(),
+                'edit'     => $canEdit ? $this->url('nowo_api_studio_assertion_edit', $base + ['id' => $assertion->getId()]) : null,
+            ];
+        }
+        $endpointHref = $this->url('nowo_api_studio_endpoint_show', ['workspaceId' => $workspace->getId(), 'serviceId' => $service->getId(), 'id' => $endpoint->getId()]);
+
+        return new ListPage(
+            header: new PageHeader(
+                ApiStudioPages::label('section.assertions'),
+                $endpoint->getMethod()->value . ' ' . $endpoint->getPath(),
+                self::actions([$this->newAssertionAction($workspace, $base, $this->headerVariant())]),
+                [...$this->serviceCrumbs($workspace, $service), new Crumb($endpoint->getName(), $endpointHref), new Crumb(ApiStudioPages::label('section.assertions'))],
+                actionsLayout: $this->headerLayout(),
+                back: new BackLink($endpointHref, ApiStudioPages::label('action.back'), 'api-studio-back'),
+            ),
+            columns: [
+                new Column('type', ApiStudioPages::label('api_assertion_form.type.label'), required: true),
+                new Column('target', ApiStudioPages::label('api_assertion_form.target.label'), priority: 2),
+                new Column('operator', ApiStudioPages::label('api_assertion_form.operator.label')),
+                new Column('expected', ApiStudioPages::label('api_assertion_form.expected.label'), priority: 2),
+                new Column('enabled', ApiStudioPages::label('api_assertion_form.enabled.label'), priority: 3),
+            ],
+            rows: $rows,
+            rowActions: static fn (array $row): array => self::actions([
+                $row['edit'] !== null ? Action::edit((string) $row['edit'], ApiStudioPages::label('action.edit')) : null,
+            ]),
+            empty: new EmptyState(null, ApiStudioPages::label('empty.assertions'), $this->newAssertionAction($workspace, $base)),
+            bundle: ApiStudioPages::BUNDLE,
+            layout: $this->pages->layout(),
+            attributes: ['data-testid' => 'api-studio-assertions-list'],
+            actionsLabel: ApiStudioPages::label('field.actions'),
+        );
+    }
+
+    public function assertionForm(ApiWorkspace $workspace, ApiService $service, ApiEndpoint $endpoint, ?ApiAssertion $assertion, FormView $form, ?FormView $deleteForm = null): FormPage
+    {
+        $base   = ['workspaceId' => $workspace->getId(), 'serviceId' => $service->getId(), 'endpointId' => $endpoint->getId()];
+        $title  = ApiStudioPages::label($assertion instanceof ApiAssertion ? 'page.edit_assertion' : 'page.new_assertion');
+        $back   = $this->url('nowo_api_studio_assertion_index', $base);
+        $crumbs = [
+            ...$this->serviceCrumbs($workspace, $service),
+            new Crumb($endpoint->getName(), $this->url('nowo_api_studio_endpoint_show', ['workspaceId' => $workspace->getId(), 'serviceId' => $service->getId(), 'id' => $endpoint->getId()])),
+            new Crumb(ApiStudioPages::label('section.assertions'), $back),
+            new Crumb($title),
+        ];
+
+        return $this->formPage(
+            $title,
+            $endpoint->getName(),
+            $crumbs,
+            $back,
+            $form,
+            $assertion instanceof ApiAssertion && $deleteForm instanceof FormView
+                ? $this->deleteAction($this->url('nowo_api_studio_assertion_delete', $base + ['id' => $assertion->getId()]), $deleteForm, 'api-studio-assertion-delete')
+                : null,
+            'api-studio-assertion-form',
+        );
+    }
+
+    /**
+     * The run form of a service (1.27.0, spec 004 US2): folder, environment, iterations, stop at the first failure.
+     */
+    public function runForm(ApiWorkspace $workspace, ApiService $service, FormView $form): FormPage
+    {
+        $back   = $this->url('nowo_api_studio_service_show', ['workspaceId' => $workspace->getId(), 'id' => $service->getId()]);
+        $title  = ApiStudioPages::label('page.run_collection');
+        $crumbs = [...$this->serviceCrumbs($workspace, $service), new Crumb($title)];
+
+        return new FormPage(
+            header: new PageHeader($title, ApiStudioPages::label('run.help'), breadcrumbs: $crumbs, back: new BackLink($back, ApiStudioPages::label('action.back'), 'api-studio-back')),
+            form: $form,
+            submitLabel: ApiStudioPages::label('action.run_collection'),
+            cancelHref: $back,
+            cancelLabel: ApiStudioPages::label('action.cancel'),
+            bundle: ApiStudioPages::BUNDLE,
+            layout: $this->pages->layout(),
+            attributes: ['data-testid' => 'api-studio-run-form'],
+        );
+    }
+
+    /**
+     * @param iterable<ApiRun> $runs
+     */
+    public function runIndex(ApiWorkspace $workspace, iterable $runs, Pagination $pagination): ListPage
+    {
+        $rows = [];
+        foreach ($runs as $run) {
+            $rows[] = [
+                'id'         => $run->getId(),
+                'target'     => $run->getTargetName(),
+                'status'     => $run->getStatus()->value,
+                'badge'      => self::statusBadge($run->getStatus()),
+                'requests'   => $run->getRequestCount(),
+                'failed'     => $run->getFailedCount(),
+                'started_at' => $run->getStartedAt(),
+                'href'       => $this->url('nowo_api_studio_run_show', ['workspaceId' => $workspace->getId(), 'id' => $run->getId()]),
+            ];
+        }
+
+        return new ListPage(
+            header: new PageHeader(ApiStudioPages::label('section.runs'), null, [], [...$this->workspaceCrumbs($workspace), new Crumb(ApiStudioPages::label('section.runs'))], actionsLayout: $this->headerLayout()),
+            columns: [
+                new Column('target', ApiStudioPages::label('run.field.target'), required: true),
+                new Column('status', ApiStudioPages::label('run.field.status')),
+                new Column('requests', ApiStudioPages::label('run.field.requests'), align: 'end', priority: 2),
+                new Column('failed', ApiStudioPages::label('run.field.failed'), align: 'end', priority: 2),
+                new Column('started_at', ApiStudioPages::label('run.field.started_at'), priority: 3),
+            ],
+            rows: $rows,
+            rowActions: static fn (array $row): array => [Action::view((string) $row['href'], ApiStudioPages::label('action.open'))],
+            pagination: $pagination,
+            empty: new EmptyState(null, ApiStudioPages::label('empty.runs')),
+            bundle: ApiStudioPages::BUNDLE,
+            layout: $this->pages->layout(),
+            attributes: ['data-testid' => 'api-studio-runs'],
+            actionsLabel: ApiStudioPages::label('field.actions'),
+        );
+    }
+
+    /**
+     * A run report: the counts, then (template) one row per request with its assertion results.
+     */
+    public function runShow(ApiWorkspace $workspace, ApiRun $run): ShowPage
+    {
+        $wid    = $workspace->getId();
+        $params = ['workspaceId' => $wid, 'id' => $run->getId()];
+        $runs   = $this->url('nowo_api_studio_run_index', ['workspaceId' => $wid]);
+        $title  = ApiStudioPages::label('page.run', ['%id%' => (string) $run->getId()]);
+
+        return new ShowPage(
+            header: new PageHeader(
+                $title,
+                $run->getTargetName(),
+                [
+                    new Action('download', ApiStudioPages::label('run.download_json'), $this->url('nowo_api_studio_run_report', $params + ['format' => 'json']), attributes: ['data-testid' => 'api-studio-run-json']),
+                    new Action('download', ApiStudioPages::label('run.download_junit'), $this->url('nowo_api_studio_run_report', $params + ['format' => 'xml']), attributes: ['data-testid' => 'api-studio-run-junit']),
+                ],
+                [...$this->workspaceCrumbs($workspace), new Crumb(ApiStudioPages::label('section.runs'), $runs), new Crumb($title)],
+                actionsLayout: $this->headerLayout(),
+                back: new BackLink($runs, ApiStudioPages::label('action.back'), 'api-studio-back'),
+            ),
+            sections: [
+                new DetailSection(ApiStudioPages::label('section.details'), self::items([
+                    new DetailItem(ApiStudioPages::label('run.field.status'), ApiStudioPages::label('run.status.' . $run->getStatus()->value), badge: self::statusBadge($run->getStatus()), attributes: ['data-testid' => 'api-studio-run-status']),
+                    new DetailItem(ApiStudioPages::label('run.field.environment'), $run->getEnvironmentName() ?? ApiStudioPages::label('run.no_environment')),
+                    new DetailItem(ApiStudioPages::label('run.field.iterations'), $run->getIterations()),
+                    new DetailItem(ApiStudioPages::label('run.field.requests'), $run->getRequestCount()),
+                    new DetailItem(ApiStudioPages::label('run.field.passed'), $run->getPassedCount()),
+                    new DetailItem(ApiStudioPages::label('run.field.failed'), $run->getFailedCount()),
+                    new DetailItem(ApiStudioPages::label('run.field.assertions'), ApiStudioPages::label('run.assertions_counts', ['%passed%' => (string) $run->getAssertionsPassed(), '%failed%' => (string) $run->getAssertionsFailed()])),
+                    $run->getDeniedCode() !== null ? new DetailItem(ApiStudioPages::label('run.field.denied'), ApiStudioPages::label('run.denied', ['%code%' => $run->getDeniedCode()]), badge: 'danger', attributes: ['data-testid' => 'api-studio-run-denied']) : null,
+                    new DetailItem(ApiStudioPages::label('run.field.started_at'), $run->getStartedAt()->format('Y-m-d H:i:s')),
+                    new DetailItem(ApiStudioPages::label('run.field.finished_at'), $run->getFinishedAt()?->format('Y-m-d H:i:s')),
+                ]), 'api-studio-run-details'),
+            ],
+            bundle: ApiStudioPages::BUNDLE,
+            layout: $this->pages->layout(),
+            attributes: ['data-testid' => 'api-studio-run'],
+        );
+    }
+
+    /**
      * @param list<Crumb> $crumbs
      */
     private function formPage(Label $title, ?string $intro, array $crumbs, string $back, FormView $form, ?Action $delete, string $testid): FormPage
@@ -676,6 +863,31 @@ final readonly class ApiStudioPageFactory
     private function newEnvironmentAction(ApiWorkspace $workspace, string $variant = 'primary'): ?Action
     {
         return !$this->permitted('nowo_api_studio_environment_new', $workspace) ? null : new Action('create', ApiStudioPages::label('action.new_environment'), $this->url('nowo_api_studio_environment_new', ['workspaceId' => $workspace->getId()]), variant: $variant);
+    }
+
+    /**
+     * @param array<string, int|null> $base
+     */
+    private function newAssertionAction(ApiWorkspace $workspace, array $base, string $variant = 'primary'): ?Action
+    {
+        return !$this->permitted('nowo_api_studio_assertion_new', $workspace) ? null : new Action('create', ApiStudioPages::label('action.new_assertion'), $this->url('nowo_api_studio_assertion_new', $base), variant: $variant, attributes: ['data-testid' => 'api-studio-new-assertion']);
+    }
+
+    private function runsAction(ApiWorkspace $workspace): ?Action
+    {
+        return $this->runnerEnabled && $this->permitted('nowo_api_studio_run_index', $workspace)
+            ? new Action('custom', ApiStudioPages::label('section.runs'), $this->url('nowo_api_studio_run_index', ['workspaceId' => $workspace->getId()]), attributes: ['data-testid' => 'api-studio-runs-link'])
+            : null;
+    }
+
+    private static function statusBadge(RunStatus $status): string
+    {
+        return match ($status) {
+            RunStatus::Passed  => 'success',
+            RunStatus::Failed  => 'danger',
+            RunStatus::Denied  => 'warning',
+            RunStatus::Running => 'info',
+        };
     }
 
     private function homeCrumb(): Crumb

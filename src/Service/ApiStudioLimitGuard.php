@@ -17,6 +17,7 @@ use Nowo\ApiStudioBundle\Script\Runner\ScriptRunTarget;
 use Nowo\ApiStudioBundle\Security\ApiStudioAuthorization;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface as SymfonyEventDispatcherInterface;
 
 /**
  * Asks the limit check events before a service is written or a request is sent (1.26.0, AS-LIMITS-1) and turns a
@@ -38,6 +39,20 @@ final readonly class ApiStudioLimitGuard
     public function asksChecks(): bool
     {
         return $this->dispatcher instanceof EventDispatcherInterface;
+    }
+
+    /**
+     * Whether a host listener may answer {@see ApiRequestRunCheckEvent} (1.27.0, Beacon Q-AS-1): false without a
+     * dispatcher or when a Symfony dispatcher has no listener for it; true otherwise (a PSR-only dispatcher cannot be
+     * asked, so it counts as wired: the callers then fail closed).
+     */
+    public function hasRunCheckListeners(): bool
+    {
+        if (!$this->dispatcher instanceof EventDispatcherInterface) {
+            return false;
+        }
+
+        return !$this->dispatcher instanceof SymfonyEventDispatcherInterface || $this->dispatcher->hasListeners(ApiRequestRunCheckEvent::class);
     }
 
     /**

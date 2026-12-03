@@ -5,6 +5,7 @@
 - [Conflict answers](#conflict-answers)
 - [Write paths](#write-paths)
 - [Seed API and scope mover (1.17)](#seed-api-and-scope-mover-117)
+- [Test cases and collection runs (1.27.0)](#test-cases-and-collection-runs-1270)
 - [Row versions of the edit forms (1.20)](#row-versions-of-the-edit-forms-120)
 - [Tests](#tests)
 - [Host options](#host-options)
@@ -122,6 +123,22 @@ only when a failure closed it), and the seeder refuses to start over pending cha
   workspace entity, so the retry starts clean, audit ZHO-I4), the pages answer 409 `CONFLICT_001`, imports 409 +
   `Retry-After`. Never more services than the limit.
 - Without tenancy every workspace row is locked: the counting writes of the instance run one after the other.
+
+## Test cases and collection runs (1.27.0)
+
+- **Assertion limit.** Saving a new assertion locks the endpoint row (`PESSIMISTIC_WRITE`) inside the write unit, then
+  counts and inserts: two saves never pass `runner.max_assertions_per_endpoint`. Edits carry a row version (stale tab:
+  409, nothing written); deleting an assertion that is already gone answers 404.
+- **Runs.** Each run is its own `run` row; concurrent runs of one service (two users, two workers, the CLI) share no
+  row. Every result is flushed on its own and detached (the identity map stays flat in long runs and in worker mode);
+  nothing of a run is kept in a service between requests. A run reads its list of endpoints once when it starts (an endpoint
+  added meanwhile waits for the next run) and each endpoint's enabled assertions right after its answer. A run stopped by the host's run check is finished `denied` at once.
+- **A process that dies mid-run** leaves its run `running` with the results written so far; the retention purge removes
+  it with the others once it is old enough. No lock is held across requests.
+- **Purge.** `nowo:api-studio:runs:purge` reads the ids of the oldest expired runs (no lock), then deletes their results
+  and the runs by id in one short transaction per batch (`BatchWriter`, retried on a lock conflict, at most 3 attempts);
+  running runs keep writing meanwhile. It refuses to run inside an open transaction.
+- **GDPR.** The erasure anonymises `run.started_by` by primary key in short batches, like the history.
 
 ## Row versions of the edit forms (1.20)
 

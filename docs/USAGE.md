@@ -20,6 +20,7 @@
 - [Global search](#global-search)
 - [Host secrets (1.13)](#host-secrets-113)
 - [Personal data and retention (1.24)](#personal-data-and-retention-124)
+- [Test cases and collection runs (1.27.0)](#test-cases-and-collection-runs-1270)
 - [Events](#events)
   - [Limit checks (1.26)](#limit-checks-126)
 - [Using it from a DDD / hexagonal host](#using-it-from-a-ddd--hexagonal-host)
@@ -713,6 +714,53 @@ A lock conflict that outlasts the purge's own 3 attempts per batch is thrown, so
 transport) takes over. Each batch deletes by primary key in its own short transaction, oldest rows first, and never
 waits on rows being written now. The purge refuses to run inside an open transaction.
 
+## Test cases and collection runs (1.27.0)
+
+Off by default; turn it on with `nowo_api_studio.runner.enabled: true` and migrate (three tables, see
+[UPGRADING](UPGRADING.md#to-1270)).
+
+**Assertions.** *Endpoint → Assertions* (`workspace.edit`) holds the endpoint's test cases, evaluated on every answer of
+the console (the execute JSON gains `assertions`, the console log lists `✓` / `✗` lines) and of every collection run:
+
+| Type | Target | Operators |
+|------|--------|-----------|
+| `status` | – | equals, not equals, less than, greater than |
+| `header` | header name | exists, not exists, equals, not equals, contains, matches |
+| `body` | – | contains, not contains, equals, matches |
+| `json_path` | `$.items[0].id`, `$..id`, `$.items[*]` (no filters / scripts) | exists, not exists, equals, not equals, contains, matches, count equals, less than, greater than |
+| `xpath` | XPath 1.0 on XML / SOAP (prefixes of the document are bound; `//s:Code`) | exists, not exists, equals, not equals, contains, matches, count equals |
+| `json_schema` | – (the schema is the expected value) | valid |
+| `response_time` | – | less than (ms) |
+
+Definitions are checked on save (expression, pattern, schema); at most `runner.max_assertions_per_endpoint`. Evaluation
+is bounded and never fetches anything: XML with a DOCTYPE is refused, no entity or network access; JSON Schema is a
+draft 2020-12 subset with local `#` references only (a remote `$ref` is refused, `format` is an annotation); bodies
+over 2 MiB, more than 10,000 nodes or 100,000 schema steps stop with an error code. Results carry masked excerpts only.
+
+**Runs.** *Service → Run* (`workspace.run`) runs every enabled endpoint of the service or of one folder, in tree order,
+1 to `runner.max_iterations` times, with an optional environment and *stop at the first failure*. A request with
+assertions passes when all of them pass; one without passes on a 2xx/3xx answer. Pre / post request scripts are not
+run by a collection run (use assertions). Each request takes the console's
+path (allowlist, SSRF guard, no redirect, size cap, host secrets per request), is written to the request history with
+its actor, and asks the host's `ApiRequestRunCheckEvent` (`collection_run`) first. *Workspace → Runs* lists the runs
+(per user with `history.scope: user` and no `history.view_all`); a run page offers `report.json` and `report.xml`
+(JUnit). Runs from the pages execute inside the HTTP request: keep `runner.max_requests_per_run` (endpoints ×
+iterations) within your request time limit and use the command for long runs.
+
+```bash
+php bin/console nowo:api-studio:run payments --service=orders --environment=staging --iterations=2 \
+    --reporter=junit --output=var/api-studio-run.xml [--folder=12] [--bail] \
+    [--tenant-type=org --tenant-id=acme] [--scope=project:alpha] [--as=u:ci-bot]
+php bin/console nowo:api-studio:runs:purge [--dry-run] [--max-batches=10]
+```
+
+The command finds the workspace by slug in exactly the given tenant and scope (tenancy / scopes on). Without `--as` it
+runs as the operator (no actor, like the other commands); with `--as` the host permission checker must grant
+`workspace.run` to that actor id (else "not found"), and the run, its history rows, the run check and the host secrets
+see that actor. The host folder checker is not asked in the CLI. Exit codes: `0` passed, `1` failed or stopped by the
+run check, `2` refused before anything was sent. Listen to `ApiRunCompletedEvent` for notifications. There are no
+scheduled runs: schedule the command from your own cron / CI.
+
 ## Events
 
 Every event is dispatched through the Symfony event dispatcher (event name = class name).
@@ -729,7 +777,8 @@ Every event is dispatched through the Symfony event dispatcher (event name = cla
 | `ApiWorkspaceSeededEvent` (1.17) | `WorkspaceSeeder` committed a seed | `workspaceId`, `tenant`, `scope`, `created` |
 | `ApiWorkspaceScopeChangedEvent` (1.17) | `WorkspaceScopeMover` committed a scope change | `workspaceId`, `tenant`, `from`, `to` (scope values, null = tenant level) |
 | `ApiStudioResourceChangedEvent` (1.12) | After a flushed create / update / delete / import of a workspace, service, endpoint (incl. its documentation), environment, the variables of an environment, or a request / response example | `resourceType`, `resourceId`, `workspaceId`, `action`, `actorId` |
-| `ApiRequestExecutedEvent` (1.12) | After the console executed a request and stored its history row | `endpointId`, `serviceId`, `workspaceId`, `environmentId`, `historyId`, `method`, `host`, `statusCode`, `durationMs`, `success`, `actorId` — never the path, query, headers, bodies or variable values |
+| `ApiRequestExecutedEvent` (1.12) | After the console (since 1.27.0 also a collection run) executed a request and stored its history row | `endpointId`, `serviceId`, `workspaceId`, `environmentId`, `historyId`, `method`, `host`, `statusCode`, `durationMs`, `success`, `actorId` — never the path, query, headers, bodies or variable values |
+| `ApiRunCompletedEvent` (1.27.0) | Once per finished collection run, after its run row was written | `runId`, `workspaceId`, `tenant`, `serviceId`, `folderId`, `environmentId`, `source` (`ui` / `cli`), `status` (`passed` / `failed` / `denied`), the request and assertion counts, `actorId` — no names, URLs, bodies or assertion values |
 
 Since 1.19 every event above also carries `occurredAt` (`DateTimeImmutable`, when the bundle built it, right before the
 dispatch), and `ApiWorkspaceCreatedEvent::$workspace` / `$user` are deprecated (read the ids).
@@ -751,7 +800,10 @@ listener there is no limit.
 |-------|----------|---------|-----------|
 | `ApiServiceCreateCheckEvent` | *New service* (`source` `new_service`, `count` 1), workspace OpenAPI / Postman import (`import_openapi` / `import_postman`, 1 per document; an import **into** a service adds none and asks nothing), `WorkspaceSeeder::seed()` (`seed`, the services the seed adds; none: not asked), `nowo:api-studio:seed-demo` (`demo_seed`, the demo services missing) | `workspaceId` (null only for the demo's new workspace), `tenant`, `count`, `source`, `actorId`, `scope` | form again `422` + error flash; import page `422` + error flash; the seeder throws `ApiStudioLimitDeniedException` (rolled back, not retried); the command fails |
 | `ApiWorkspaceMoveCheckEvent` | `nowo:api-studio:tenant:move` (`tenant_move`), `WorkspaceScopeMover::move()` (`scope_mover`), inside the move's write unit after the workspace row is locked, before anything moves (a `--dry-run` asks nothing) | `workspaceId`, `fromTenant`, `toTenant`, `fromScope`, `toScope`, `movedServices`, `source`, `actorId` | nothing moves; the command fails with the reason; the mover throws `ApiStudioLimitDeniedException` |
-| `ApiRequestRunCheckEvent` | console `execute` (`console`), browser `pm.sendRequest` (`script`), server runner `pm.sendRequest` of a run with `ScriptRunRequest::$target` (`server_script`) | `endpointId`, `serviceId`, `workspaceId`, `tenant`, `actorId`, `source` | nothing sent, no history row; JSON `403` `{"error": "<translated message>", "code": "<reason>"}`; the server runner hands the script `{error: 'pm.sendRequest: …'}` (it does not throw) |
+| `ApiRequestRunCheckEvent` | console `execute` (`console`), browser `pm.sendRequest` (`script`), server runner `pm.sendRequest` of a run with `ScriptRunRequest::$target` (`server_script`), each request of a collection run (`collection_run`, 1.27.0: run pages and `nowo:api-studio:run`) | `endpointId`, `serviceId`, `workspaceId`, `tenant`, `actorId`, `source` | nothing sent, no history row; JSON `403` `{"error": "<translated message>", "code": "<reason>"}`; the server runner hands the script `{error: 'pm.sendRequest: …'}` (it does not throw) |
+
+A collection run asks before each of its requests; a refusal stops the run (status `denied`, the request reported
+`denied`, the code shown on the run page and in the reports, the remaining requests not sent).
 
 `ApiServiceCreateCheckEvent` is dispatched inside the write unit, before the flush, for every source: one transaction
 that has locked the workspace row first (*New service*, the imports, the seed API; the demo command runs in one
@@ -826,10 +878,12 @@ final class ApiStudioPlanLimits
 }
 ```
 
-A server script run is checked only when the host names its endpoint: **passing a target is required for limit
-enforcement** on the server runner. Without it every `pm.sendRequest` of the run skips `ApiRequestRunCheckEvent`, and the
-runner logs a `notice` once per run (when an event dispatcher is wired). A refused call is not sent; the script gets
-`{error: 'pm.sendRequest: …'}`.
+A server script run is checked only when the host names its endpoint: **pass a target** on the server runner. Since
+1.27.0 (Beacon Q-AS-1) a run without a target **fails closed** when a listener of `ApiRequestRunCheckEvent` is wired:
+every `pm.sendRequest` of the run is refused with the same generic message as a denied check (code
+`run_target_missing`) and the runner logs one `warning` per run (`reason: run_target_missing`). Without such a listener
+(or without an event dispatcher) the run sends unchecked and logs a `notice` once per run, as before. A refused call is
+not sent; the script gets `{error: 'pm.sendRequest: …', code: '…'}`.
 
 ```php
 use Nowo\ApiStudioBundle\Script\Runner\ScriptRunRequest;

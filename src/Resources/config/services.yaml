@@ -45,6 +45,10 @@ services:
             # the UserKit bridges are registered by ApiStudioExtension::registerPersonalData().
             - '../../Privacy/'
             - '../../Integration/'
+            # 1.27.0 (spec 004): value objects and static helpers of the assertions and the collection runner.
+            - '../../Assertion/{AssertionDefinition,AssertionResponse,JsonPath,JsonSchemaCheck,JsonValue,ParseFailure,ParsedBody,Pattern,XmlXPath}.php'
+            - '../../Runner/{RunPlan,RunRefusedException,RunReport}.php'
+            - '../../Service/RecordedExecution.php'
 
     # Controllers carry #[Route] attributes: autoconfigure stays off so Symfony >= 7.3 does not tag them
     # routing.controller (the host's `routing.controllers` resource would then load every Api Studio route without
@@ -241,6 +245,47 @@ services:
             $timeoutSeconds: '%nowo_api_studio.ui.request_timeout_seconds%'
             $maxResponseBytes: '%nowo_api_studio.execution_max_response_bytes%'
 
+    # 1.27.0 test cases and collection runs (spec 004): every page / command answers 404 / refuses unless runner.enabled.
+    Nowo\ApiStudioBundle\Assertion\EndpointAssertions:
+        arguments:
+            $enabled: '%nowo_api_studio.runner.enabled%'
+
+    Nowo\ApiStudioBundle\Runner\CollectionRunner:
+        arguments:
+            $dispatcher: '@?event_dispatcher'
+            $logger: '@?logger'
+            $enabled: '%nowo_api_studio.runner.enabled%'
+            $maxRequests: '%nowo_api_studio.runner.max_requests_per_run%'
+            $maxIterations: '%nowo_api_studio.runner.max_iterations%'
+
+    Nowo\ApiStudioBundle\Runner\RunRetention:
+        arguments:
+            $retentionDays: '%nowo_api_studio.runner.retention_days%'
+            $batchSize: '%nowo_api_studio.history.purge_batch_size%'
+            $logger: '@?logger'
+            $enabled: '%nowo_api_studio.runner.enabled%'
+
+    Nowo\ApiStudioBundle\Command\RunCollectionCommand:
+        tags: ['console.command']
+        arguments:
+            $tenantContext: '@?Nowo\ApiStudioBundle\Tenancy\ApiStudioTenantContext'
+            $scopeContext: '@?Nowo\ApiStudioBundle\Scope\ScopeContext'
+            $access: '@?Nowo\ApiStudioBundle\Security\ApiWorkspaceAccessInterface'
+
+    Nowo\ApiStudioBundle\Controller\ApiAssertionController:
+        autoconfigure: false
+        tags: ['controller.service_arguments', 'container.service_subscriber']
+        arguments:
+            $enabled: '%nowo_api_studio.runner.enabled%'
+            $maxPerEndpoint: '%nowo_api_studio.runner.max_assertions_per_endpoint%'
+
+    Nowo\ApiStudioBundle\Controller\ApiRunController:
+        autoconfigure: false
+        tags: ['controller.service_arguments', 'container.service_subscriber']
+        arguments:
+            $foldersEnabled: '%nowo_api_studio.folders.enabled%'
+            $listPageSize: '%nowo_api_studio.ui.list_page_size%'
+
     Nowo\ApiStudioBundle\Controller\ApiFolderController:
         autoconfigure: false
         tags: ['controller.service_arguments', 'container.service_subscriber']
@@ -279,6 +324,7 @@ services:
             $urlGenerator: '@Nowo\ApiStudioBundle\Routing\ApiStudioUrlGenerator'
             $foldersEnabled: '%nowo_api_studio.folders.enabled%'
             $scopeLabels: null
+            $runnerEnabled: '%nowo_api_studio.runner.enabled%'
 
     Nowo\ApiStudioBundle\Service\StudioNavigationProvider:
         arguments:

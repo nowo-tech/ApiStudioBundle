@@ -63,6 +63,15 @@ final class ApiStudioRouteActions
         'nowo_api_studio_io_export_openapi_service'         => ApiStudioAction::WorkspaceExport,
         'nowo_api_studio_io_export_variables_workspace'     => ApiStudioAction::WorkspaceExportVariables,
         'nowo_api_studio_io_export_variables_environment'   => ApiStudioAction::WorkspaceExportVariables,
+        // 1.27.0 (spec 004): assertions and collection runs.
+        'nowo_api_studio_assertion_index'  => ApiStudioAction::WorkspaceView,
+        'nowo_api_studio_assertion_new'    => ApiStudioAction::WorkspaceEdit,
+        'nowo_api_studio_assertion_edit'   => ApiStudioAction::WorkspaceEdit,
+        'nowo_api_studio_assertion_delete' => ApiStudioAction::WorkspaceEdit,
+        'nowo_api_studio_run_start'        => ApiStudioAction::WorkspaceRun,
+        'nowo_api_studio_run_index'        => ApiStudioAction::WorkspaceView,
+        'nowo_api_studio_run_show'         => ApiStudioAction::WorkspaceView,
+        'nowo_api_studio_run_report'       => ApiStudioAction::WorkspaceView,
     ];
 
     public static function actionFor(string $route): ?ApiStudioAction

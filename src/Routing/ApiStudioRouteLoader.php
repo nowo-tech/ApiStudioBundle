@@ -38,6 +38,9 @@ final class ApiStudioRouteLoader extends Loader
         'EndpointExamplesController',
         'ApiExecuteController',
         'ImportExportController',
+        // 1.27.0 (spec 004): answer 404 unless runner.enabled.
+        'ApiAssertionController',
+        'ApiRunController',
     ];
 
     /**

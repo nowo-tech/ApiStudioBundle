@@ -1,0 +1,17 @@
+{#
+  Collection run form (1.27.0, spec 004 US2): UiKit form scaffold. Variable: page (View\FormPage from
+  ApiStudioPageFactory::runForm(): header page.run_collection with breadcrumbs and a back link to the service;
+  RunFormType (folder, environment, iterations, bail); Run / Cancel). A run refused before anything was sent shows
+  its reason as a form error. Blocks filled: nowo_ui_styles, nowo_ui_form_body (the form-level error, e.g. a limit, above the fields) (the form body is the scaffold's child loop).
+#}
+{% extends '@NowoUiKit/page/form.html.twig' %}
+
+{% block nowo_ui_styles %}
+    {{ parent() }}
+    {{ include('@NowoApiStudioBundle/_styles.html.twig') }}
+{% endblock %}
+
+{% block nowo_ui_form_body %}
+    {{ form_errors(page.form) }}
+    {{ parent() }}
+{% endblock %}
