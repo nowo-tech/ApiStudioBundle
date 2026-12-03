@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Nowo\ApiStudioBundle\Tests\Integration\Privacy;
 
 use InvalidArgumentException;
+use Nowo\ApiStudioBundle\Entity\ApiRun;
+use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
+use Nowo\ApiStudioBundle\Enum\RunStatus;
 use Nowo\ApiStudioBundle\Privacy\DoctrineApiStudioPersonalData;
 use Nowo\ApiStudioBundle\Service\HistorySanitizer;
 use Nowo\ApiStudioBundle\Tests\Support\InMemoryLogger;
@@ -71,7 +74,7 @@ final class DoctrineApiStudioPersonalDataTest extends TestCase
 
         // Counts only in the log: no actor id, no URL.
         self::assertStringNotContainsString('UserA', $this->logger->text());
-        self::assertSame(['history_rows' => 5, 'folders_anonymised' => 1], $this->logger->records[0]['context']);
+        self::assertSame(['history_rows' => 5, 'folders_anonymised' => 1, 'runs_anonymised' => 0], $this->logger->records[0]['context']);
 
         // Erasing again is harmless.
         $again = $this->ports($registry, 2)->erase(self::ACTOR);
@@ -130,7 +133,7 @@ final class DoctrineApiStudioPersonalDataTest extends TestCase
             self::assertStringNotContainsString($absent, $json);
         }
         self::assertStringNotContainsString($marker, $this->logger->text());
-        self::assertSame(['history_rows' => 1, 'folders' => 1], $this->logger->records[0]['context']);
+        self::assertSame(['history_rows' => 1, 'folders' => 1, 'runs' => 0], $this->logger->records[0]['context']);
     }
 
     /**
@@ -252,6 +255,42 @@ final class DoctrineApiStudioPersonalDataTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
         $ports->export($actor);
+    }
+
+    /**
+     * 1.27.0: the runs an actor started keep their counts and lose the actor; the export lists them. Also with the
+     * runner switched off afterwards (the table left by the earlier configuration).
+     */
+    public function testRunsStartedByTheActorAreAnonymisedAndExported(): void
+    {
+        foreach ([true, false] as $runnerAfter) {
+            $before    = $this->privacyRegistry(runner: true);
+            $em        = $this->privacyEntityManager($before);
+            [$service] = $this->seedEndpoint($em);
+            $workspace = $service->getWorkspace();
+            self::assertInstanceOf(ApiWorkspace::class, $workspace);
+            $mine   = (new ApiRun($workspace, 'Orders', ApiRun::SOURCE_CLI, 2))->setStartedBy(self::ACTOR);
+            $theirs = (new ApiRun($workspace, 'Orders', ApiRun::SOURCE_UI, 1))->setStartedBy('u:usera');
+            $mine->finish(RunStatus::Passed, 4, 4, 0, 2, 0);
+            $em->persist($mine);
+            $em->persist($theirs);
+            $em->flush();
+            $connection = $em->getConnection();
+
+            $ports  = $this->ports($this->privacyRegistry($connection, createSchema: false, runner: $runnerAfter), 1);
+            $export = $ports->export(self::ACTOR);
+            self::assertCount(1, $export->runs);
+            self::assertSame([(int) $mine->getId(), (int) $workspace->getId(), 'Orders', 'cli', 'passed', 4], [$export->runs[0]['id'], $export->runs[0]['workspace_id'], $export->runs[0]['target'], $export->runs[0]['source'], $export->runs[0]['status'], $export->runs[0]['requests']]);
+            self::assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T/', $export->runs[0]['started_at']);
+
+            $result = $ports->erase(self::ACTOR);
+            self::assertSame(1, $result->runsAnonymised);
+            self::assertSame(2, $this->countRows($connection, 'run'), 'the run and its counts stay');
+            self::assertNull($connection->fetchOne('SELECT started_by FROM api_studio_run WHERE id = ?', [$mine->getId()]));
+            self::assertSame('u:usera', $connection->fetchOne('SELECT started_by FROM api_studio_run WHERE id = ?', [$theirs->getId()]));
+            self::assertSame(4, (int) $connection->fetchOne('SELECT request_count FROM api_studio_run WHERE id = ?', [$mine->getId()]));
+            self::assertSame([], $ports->export(self::ACTOR)->runs);
+        }
     }
 
     private function ports(ScopeManagerRegistry $registry, int $batchSize): DoctrineApiStudioPersonalData

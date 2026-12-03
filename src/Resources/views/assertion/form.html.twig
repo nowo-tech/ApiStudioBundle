@@ -1,0 +1,17 @@
+{#
+  Assertion create / edit (1.27.0, spec 004 US1): UiKit form scaffold. Variable: page (View\FormPage from
+  ApiStudioPageFactory::assertionForm(): header page.new_assertion / page.edit_assertion with breadcrumbs (service,
+  endpoint, assertions) and a back link; ApiAssertionFormType; Save / Cancel; on edit the delete zone behind the
+  UiKit confirm dialog). Blocks filled: nowo_ui_styles, nowo_ui_form_body (the form-level error, e.g. a limit, above the fields) (the form body is the scaffold's REQ-TWIG-003 child loop).
+#}
+{% extends '@NowoUiKit/page/form.html.twig' %}
+
+{% block nowo_ui_styles %}
+    {{ parent() }}
+    {{ include('@NowoApiStudioBundle/_styles.html.twig') }}
+{% endblock %}
+
+{% block nowo_ui_form_body %}
+    {{ form_errors(page.form) }}
+    {{ parent() }}
+{% endblock %}

@@ -22,9 +22,15 @@ final class TestFolderChecker implements ApiStudioFolderPermissionCheckerInterfa
     /** @var list<int> */
     public array $readOnly = [];
 
+    /** @var list<int> 1.27.0: viewable and editable, but not runnable. */
+    public array $noRun = [];
+
     public function isFolderGranted(?object $user, ApiStudioAction $action, ApiStudioFolderRef $folder): bool
     {
         if (in_array($folder->folderId, $this->hidden, true)) {
+            return false;
+        }
+        if ($action === ApiStudioAction::WorkspaceRun && in_array($folder->folderId, $this->noRun, true)) {
             return false;
         }
 

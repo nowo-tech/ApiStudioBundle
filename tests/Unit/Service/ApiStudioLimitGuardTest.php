@@ -18,6 +18,7 @@ use Nowo\ApiStudioBundle\Security\ApiStudioAuthorization;
 use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
 use PHPUnit\Framework\TestCase;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use ReflectionProperty;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
@@ -39,6 +40,28 @@ final class ApiStudioLimitGuardTest extends TestCase
 
         self::assertFalse($guard->asksChecks());
         self::assertTrue((new ApiStudioLimitGuard(new EventDispatcher()))->asksChecks());
+    }
+
+    /**
+     * 1.27.0 (Beacon Q-AS-1): whether a run-check listener is wired decides if the server runner refuses an untargeted
+     * pm.sendRequest. A PSR-only dispatcher cannot tell, so it counts as wired (fail closed).
+     */
+    public function testHasRunCheckListeners(): void
+    {
+        self::assertFalse((new ApiStudioLimitGuard())->hasRunCheckListeners());
+        $dispatcher = new EventDispatcher();
+        self::assertFalse((new ApiStudioLimitGuard($dispatcher))->hasRunCheckListeners());
+        $dispatcher->addListener(ApiServiceCreateCheckEvent::class, static function (): void {});
+        self::assertFalse((new ApiStudioLimitGuard($dispatcher))->hasRunCheckListeners(), 'another check event does not count');
+        $dispatcher->addListener(ApiRequestRunCheckEvent::class, static function (): void {});
+        self::assertTrue((new ApiStudioLimitGuard($dispatcher))->hasRunCheckListeners());
+        $psr = new class implements EventDispatcherInterface {
+            public function dispatch(object $event): object
+            {
+                return $event;
+            }
+        };
+        self::assertTrue((new ApiStudioLimitGuard($psr))->hasRunCheckListeners());
     }
 
     public function testServiceCreateIsAskedWithTheWorkspaceIdsAndTheActor(): void

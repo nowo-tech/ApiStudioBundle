@@ -1,0 +1,23 @@
+{#
+  Collection runs of a workspace (1.27.0, spec 004 US2): UiKit list scaffold. Variable: page (View\ListPage from
+  ApiStudioPageFactory::runIndex(): header section.runs; columns target, status, requests, failed, started at; rows
+  {id, target, status, badge, requests, failed, started_at, href}; row action Open; Pagination; EmptyState). With
+  `history.scope: user` only the user's own runs unless granted history.view_all. Blocks filled: nowo_ui_styles,
+  nowo_ui_list_row.
+#}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+{% trans_default_domain 'NowoApiStudioBundle' %}
+
+{% block nowo_ui_styles %}
+    {{ parent() }}
+    {{ include('@NowoApiStudioBundle/_styles.html.twig') }}
+{% endblock %}
+
+{% block nowo_ui_list_row %}
+    {% set _cell = nowo_ui_class('table_cell', page.bundle) %}
+    <td class="{{ _cell }}" data-label="{{ 'run.field.target'|trans }}" data-required="1"><a href="{{ row.href }}">{{ row.target }}</a></td>
+    <td class="{{ _cell }}" data-label="{{ 'run.field.status'|trans }}"><span class="{{ nowo_ui_class('badge_' ~ row.badge, page.bundle) }}" data-testid="api-studio-run-row-status">{{ ('run.status.' ~ row.status)|trans }}</span></td>
+    <td class="{{ _cell }} nowo-ui-cell--end" data-label="{{ 'run.field.requests'|trans }}" data-nowo-ui-priority="2">{{ row.requests }}</td>
+    <td class="{{ _cell }} nowo-ui-cell--end" data-label="{{ 'run.field.failed'|trans }}" data-nowo-ui-priority="2">{{ row.failed }}</td>
+    <td class="{{ _cell }}" data-label="{{ 'run.field.started_at'|trans }}" data-nowo-ui-priority="3"><time datetime="{{ row.started_at|date('c') }}">{{ row.started_at|date('Y-m-d H:i:s') }}</time></td>
+{% endblock %}

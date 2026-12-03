@@ -4,6 +4,7 @@
 
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020)
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020-1)
+- [To 1.27.0](#to-1270)
 - [To 1.26.0](#to-1260)
 - [To 1.25.0](#to-1250)
 - [To 1.24.0](#to-1240)
@@ -99,6 +100,91 @@ No breaking changes. **No application upgrade steps.**
 ```bash
 composer update nowo-tech/api-studio-bundle
 ```
+
+## To 1.27.0
+
+From **1.26.x**: a minor release, no breaking change for a host that keeps `runner.enabled: false` (the default: no
+new table, the assertion and run pages answer 404, the schema is exactly 1.26's).
+
+```bash
+composer update nowo-tech/api-studio-bundle
+```
+
+**Server script runner: fail closed without a target (Beacon Q-AS-1).** If your host listens to
+`ApiRequestRunCheckEvent` and runs server scripts through `ApiStudioScriptRunnerInterface` / `ProcessScriptRunner`,
+pass `ScriptRunRequest::$target` (`Script\Runner\ScriptRunTarget`): a run without it now gets every `pm.sendRequest`
+refused (`{error: 'pm.sendRequest: The request was not sent: a limit of the account was reached.', code:
+'run_target_missing'}`, one `warning` per run with `reason: run_target_missing`) instead of being sent unchecked. A host
+without a run-check listener (or without an event dispatcher wired to the bundle) sees no change. A PSR-14 dispatcher that
+is not Symfony's cannot say whether it has listeners and counts as wired.
+
+**Personal-data export.** The JSON export (`ApiStudioPersonalDataExport::toArray()`, the UserKit export provider) gains
+the key `runs_started` (empty while the runner was never enabled); `ApiStudioErasureResult` gains `$runsAnonymised`.
+
+**Turning the runner on** (`nowo_api_studio.runner.enabled: true`, see [CONFIGURATION](CONFIGURATION.md)) maps three
+tables. Migrate the Api Studio entity manager (`php bin/console doctrine:migrations:diff --em=<api studio manager>` or
+`php bin/console nowo:api-studio:sync-schema`). Reference DDL with the default `api_studio_` prefix, as Doctrine
+generates it (the schema test `RunnerSchemaTest` keeps these blocks in step with the mapping):
+
+```sql
+-- MySQL 8.4
+CREATE TABLE api_studio_run_result (id INT AUTO_INCREMENT NOT NULL, seq_no INT NOT NULL, iteration INT NOT NULL, endpoint_id INT DEFAULT NULL, endpoint_name VARCHAR(255) NOT NULL, method VARCHAR(16) NOT NULL, outcome VARCHAR(16) NOT NULL, response_status INT DEFAULT NULL, duration_ms INT DEFAULT 0 NOT NULL, assertions JSON NOT NULL, error VARCHAR(255) DEFAULT NULL, history_id INT DEFAULT NULL, run_id INT NOT NULL, INDEX api_studio_idx_run_result_run (run_id, seq_no), INDEX IDX_FB4266FC84E3FEC4 (run_id), PRIMARY KEY (id));
+CREATE TABLE api_studio_run (id INT AUTO_INCREMENT NOT NULL, folder_id INT DEFAULT NULL, target_name VARCHAR(255) NOT NULL, environment_id INT DEFAULT NULL, environment_name VARCHAR(128) DEFAULT NULL, started_by VARCHAR(64) DEFAULT NULL COLLATE `utf8mb4_0900_bin`, source VARCHAR(16) NOT NULL, status VARCHAR(16) NOT NULL, iterations INT NOT NULL, request_count INT DEFAULT 0 NOT NULL, passed_count INT DEFAULT 0 NOT NULL, failed_count INT DEFAULT 0 NOT NULL, assertions_passed INT DEFAULT 0 NOT NULL, assertions_failed INT DEFAULT 0 NOT NULL, denied_code VARCHAR(64) DEFAULT NULL, started_at DATETIME NOT NULL, finished_at DATETIME DEFAULT NULL, workspace_id INT NOT NULL, service_id INT DEFAULT NULL, INDEX api_studio_idx_run_workspace (workspace_id, started_at), INDEX api_studio_idx_run_started_at (started_at), INDEX api_studio_idx_run_actor (started_by, id), INDEX IDX_798930F82D40A1F (workspace_id), INDEX IDX_798930FED5CA9E6 (service_id), PRIMARY KEY (id));
+CREATE TABLE api_studio_assertion (id INT AUTO_INCREMENT NOT NULL, type VARCHAR(32) NOT NULL, target VARCHAR(512) DEFAULT NULL, comparator VARCHAR(32) NOT NULL, expected LONGTEXT DEFAULT NULL, enabled TINYINT DEFAULT 1 NOT NULL, sort_order INT DEFAULT 0 NOT NULL, row_version INT DEFAULT 1 NOT NULL, endpoint_id INT NOT NULL, INDEX api_studio_idx_assertion_endpoint (endpoint_id, sort_order), INDEX IDX_CEBDCA5021AF7E36 (endpoint_id), PRIMARY KEY (id));
+ALTER TABLE api_studio_run_result ADD CONSTRAINT FK_FB4266FC84E3FEC4 FOREIGN KEY (run_id) REFERENCES api_studio_run (id) ON DELETE CASCADE;
+ALTER TABLE api_studio_run ADD CONSTRAINT FK_798930F82D40A1F FOREIGN KEY (workspace_id) REFERENCES api_studio_workspace (id) ON DELETE CASCADE;
+ALTER TABLE api_studio_run ADD CONSTRAINT FK_798930FED5CA9E6 FOREIGN KEY (service_id) REFERENCES api_studio_service (id) ON DELETE SET NULL;
+ALTER TABLE api_studio_assertion ADD CONSTRAINT FK_CEBDCA5021AF7E36 FOREIGN KEY (endpoint_id) REFERENCES api_studio_endpoint (id) ON DELETE CASCADE;
+```
+
+```sql
+-- MariaDB 11.4
+CREATE TABLE api_studio_run_result (id INT AUTO_INCREMENT NOT NULL, seq_no INT NOT NULL, iteration INT NOT NULL, endpoint_id INT DEFAULT NULL, endpoint_name VARCHAR(255) NOT NULL, method VARCHAR(16) NOT NULL, outcome VARCHAR(16) NOT NULL, response_status INT DEFAULT NULL, duration_ms INT DEFAULT 0 NOT NULL, assertions JSON NOT NULL, error VARCHAR(255) DEFAULT NULL, history_id INT DEFAULT NULL, run_id INT NOT NULL, INDEX api_studio_idx_run_result_run (run_id, seq_no), INDEX IDX_FB4266FC84E3FEC4 (run_id), PRIMARY KEY (id));
+CREATE TABLE api_studio_run (id INT AUTO_INCREMENT NOT NULL, folder_id INT DEFAULT NULL, target_name VARCHAR(255) NOT NULL, environment_id INT DEFAULT NULL, environment_name VARCHAR(128) DEFAULT NULL, started_by VARCHAR(64) DEFAULT NULL COLLATE `utf8mb4_nopad_bin`, source VARCHAR(16) NOT NULL, status VARCHAR(16) NOT NULL, iterations INT NOT NULL, request_count INT DEFAULT 0 NOT NULL, passed_count INT DEFAULT 0 NOT NULL, failed_count INT DEFAULT 0 NOT NULL, assertions_passed INT DEFAULT 0 NOT NULL, assertions_failed INT DEFAULT 0 NOT NULL, denied_code VARCHAR(64) DEFAULT NULL, started_at DATETIME NOT NULL, finished_at DATETIME DEFAULT NULL, workspace_id INT NOT NULL, service_id INT DEFAULT NULL, INDEX api_studio_idx_run_workspace (workspace_id, started_at), INDEX api_studio_idx_run_started_at (started_at), INDEX api_studio_idx_run_actor (started_by, id), INDEX IDX_798930F82D40A1F (workspace_id), INDEX IDX_798930FED5CA9E6 (service_id), PRIMARY KEY (id));
+CREATE TABLE api_studio_assertion (id INT AUTO_INCREMENT NOT NULL, type VARCHAR(32) NOT NULL, target VARCHAR(512) DEFAULT NULL, comparator VARCHAR(32) NOT NULL, expected LONGTEXT DEFAULT NULL, enabled TINYINT DEFAULT 1 NOT NULL, sort_order INT DEFAULT 0 NOT NULL, row_version INT DEFAULT 1 NOT NULL, endpoint_id INT NOT NULL, INDEX api_studio_idx_assertion_endpoint (endpoint_id, sort_order), INDEX IDX_CEBDCA5021AF7E36 (endpoint_id), PRIMARY KEY (id));
+ALTER TABLE api_studio_run_result ADD CONSTRAINT FK_FB4266FC84E3FEC4 FOREIGN KEY (run_id) REFERENCES api_studio_run (id) ON DELETE CASCADE;
+ALTER TABLE api_studio_run ADD CONSTRAINT FK_798930F82D40A1F FOREIGN KEY (workspace_id) REFERENCES api_studio_workspace (id) ON DELETE CASCADE;
+ALTER TABLE api_studio_run ADD CONSTRAINT FK_798930FED5CA9E6 FOREIGN KEY (service_id) REFERENCES api_studio_service (id) ON DELETE SET NULL;
+ALTER TABLE api_studio_assertion ADD CONSTRAINT FK_CEBDCA5021AF7E36 FOREIGN KEY (endpoint_id) REFERENCES api_studio_endpoint (id) ON DELETE CASCADE;
+```
+
+```sql
+-- PostgreSQL 16
+CREATE TABLE api_studio_run_result (id INT GENERATED BY DEFAULT AS IDENTITY NOT NULL, seq_no INT NOT NULL, iteration INT NOT NULL, endpoint_id INT DEFAULT NULL, endpoint_name VARCHAR(255) NOT NULL, method VARCHAR(16) NOT NULL, outcome VARCHAR(16) NOT NULL, response_status INT DEFAULT NULL, duration_ms INT DEFAULT 0 NOT NULL, assertions JSON NOT NULL, error VARCHAR(255) DEFAULT NULL, history_id INT DEFAULT NULL, run_id INT NOT NULL, PRIMARY KEY (id));
+CREATE INDEX api_studio_idx_run_result_run ON api_studio_run_result (run_id, seq_no);
+CREATE INDEX IDX_FB4266FC84E3FEC4 ON api_studio_run_result (run_id);
+CREATE TABLE api_studio_run (id INT GENERATED BY DEFAULT AS IDENTITY NOT NULL, folder_id INT DEFAULT NULL, target_name VARCHAR(255) NOT NULL, environment_id INT DEFAULT NULL, environment_name VARCHAR(128) DEFAULT NULL, started_by VARCHAR(64) DEFAULT NULL, source VARCHAR(16) NOT NULL, status VARCHAR(16) NOT NULL, iterations INT NOT NULL, request_count INT DEFAULT 0 NOT NULL, passed_count INT DEFAULT 0 NOT NULL, failed_count INT DEFAULT 0 NOT NULL, assertions_passed INT DEFAULT 0 NOT NULL, assertions_failed INT DEFAULT 0 NOT NULL, denied_code VARCHAR(64) DEFAULT NULL, started_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, finished_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL, workspace_id INT NOT NULL, service_id INT DEFAULT NULL, PRIMARY KEY (id));
+CREATE INDEX api_studio_idx_run_workspace ON api_studio_run (workspace_id, started_at);
+CREATE INDEX api_studio_idx_run_started_at ON api_studio_run (started_at);
+CREATE INDEX api_studio_idx_run_actor ON api_studio_run (started_by, id);
+CREATE INDEX IDX_798930F82D40A1F ON api_studio_run (workspace_id);
+CREATE INDEX IDX_798930FED5CA9E6 ON api_studio_run (service_id);
+CREATE TABLE api_studio_assertion (id INT GENERATED BY DEFAULT AS IDENTITY NOT NULL, type VARCHAR(32) NOT NULL, target VARCHAR(512) DEFAULT NULL, comparator VARCHAR(32) NOT NULL, expected TEXT DEFAULT NULL, enabled BOOLEAN DEFAULT true NOT NULL, sort_order INT DEFAULT 0 NOT NULL, row_version INT DEFAULT 1 NOT NULL, endpoint_id INT NOT NULL, PRIMARY KEY (id));
+CREATE INDEX api_studio_idx_assertion_endpoint ON api_studio_assertion (endpoint_id, sort_order);
+CREATE INDEX IDX_CEBDCA5021AF7E36 ON api_studio_assertion (endpoint_id);
+ALTER TABLE api_studio_run_result ADD CONSTRAINT FK_FB4266FC84E3FEC4 FOREIGN KEY (run_id) REFERENCES api_studio_run (id) ON DELETE CASCADE NOT DEFERRABLE;
+ALTER TABLE api_studio_run ADD CONSTRAINT FK_798930F82D40A1F FOREIGN KEY (workspace_id) REFERENCES api_studio_workspace (id) ON DELETE CASCADE NOT DEFERRABLE;
+ALTER TABLE api_studio_run ADD CONSTRAINT FK_798930FED5CA9E6 FOREIGN KEY (service_id) REFERENCES api_studio_service (id) ON DELETE SET NULL NOT DEFERRABLE;
+ALTER TABLE api_studio_assertion ADD CONSTRAINT FK_CEBDCA5021AF7E36 FOREIGN KEY (endpoint_id) REFERENCES api_studio_endpoint (id) ON DELETE CASCADE NOT DEFERRABLE;
+```
+
+`started_by` (the actor id) compares exactly on MySQL / MariaDB (binary NO PAD collation, as the history's
+`executed_by`); the collation is emitted when the connection's `serverVersion` is set. `run_result.endpoint_id` and
+`history_id`, `run.folder_id` and `environment_id` are plain ids (no foreign key: a run report outlives the endpoint,
+the history row or the environment it names). Deleting a workspace deletes its runs; deleting a service keeps its runs
+with `service_id` NULL; deleting an endpoint deletes its assertions.
+
+Then schedule the retention (`runner.retention_days`, default 30):
+
+```bash
+php bin/console nowo:api-studio:runs:purge   # e.g. daily; --dry-run counts, --max-batches=N bounds one call
+```
+
+Runs started from the pages execute inside the HTTP request: keep `runner.max_requests_per_run` (default 200) within your
+request time limit and use `nowo:api-studio:run` for long runs. Template overrides: `endpoint/show`, `service/show` and
+`workspace/show` header actions gain *Assertions*, *Run* and *Runs* (UiKit actions from `ApiStudioPageFactory`, only with
+the runner on); new templates `assertion/index`, `assertion/form`, `run/form`, `run/index`, `run/show`. Rebuild
+`api-tester.js` if you build your own copy (the console log lists the assertion results).
 
 ## To 1.26.0
 
