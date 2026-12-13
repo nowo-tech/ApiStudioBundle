@@ -89,7 +89,10 @@ class ApiRun
     #[ORM\Column(name: 'assertions_failed', type: Types::INTEGER, options: ['default' => 0])]
     private int $assertionsFailed = 0;
 
-    /** The run check's reason when a request was refused (status `denied`); never shown on the pages. */
+    /**
+     * The run check's reason when a request was refused (status `denied`; never shown on the pages), or since 1.28.0
+     * why a `failed` run stopped early: `time_limit` (`runner.max_run_seconds`) or `aborted` (an exception).
+     */
     #[ORM\Column(name: 'denied_code', type: Types::STRING, length: 64, nullable: true)]
     private ?string $deniedCode = null;
 

@@ -35,6 +35,8 @@ services:
             - '../../Seed/{EndpointSeed,EnvironmentSeed,SecretReferenceSeed,SeedStats,SeedValidation,ServiceSeed,VariableSeed,WorkspaceSeed,WorkspaceSeedResult}.php'
             # 1.19 value objects of the workspace query port.
             - '../../Query/{ApiWorkspaceCriteria,ApiWorkspacePage,ApiWorkspaceSort,ApiWorkspaceView}.php'
+            # 1.28.0 value objects of the assertion evaluation budget.
+            - '../../Assertion/{EvaluationDeadline,EvaluationTooComplexException}.php'
             # 1.20 row versions: the stale-edit exception and the static guard (the listener stays a service).
             - '../../Concurrency/'
             - '../../Doctrine/RowVersionGuard.php'
@@ -250,6 +252,13 @@ services:
         arguments:
             $enabled: '%nowo_api_studio.runner.enabled%'
 
+    # 1.28.0 (audit ZIC-1): wall-clock budget of one evaluation.
+    Nowo\ApiStudioBundle\Assertion\AssertionEvaluator:
+        arguments:
+            $timeLimitMs: '%nowo_api_studio.runner.assertion_time_limit_ms%'
+            $maxXmlNodes: '%nowo_api_studio.runner.assertion_max_xml_nodes%'
+            $maxXmlBytes: '%nowo_api_studio.runner.assertion_max_xml_bytes%'
+
     Nowo\ApiStudioBundle\Runner\CollectionRunner:
         arguments:
             $dispatcher: '@?event_dispatcher'
@@ -257,6 +266,8 @@ services:
             $enabled: '%nowo_api_studio.runner.enabled%'
             $maxRequests: '%nowo_api_studio.runner.max_requests_per_run%'
             $maxIterations: '%nowo_api_studio.runner.max_iterations%'
+            $maxConcurrentRuns: '%nowo_api_studio.runner.max_concurrent_runs%'
+            $maxRunSeconds: '%nowo_api_studio.runner.max_run_seconds%'
 
     Nowo\ApiStudioBundle\Runner\RunRetention:
         arguments:

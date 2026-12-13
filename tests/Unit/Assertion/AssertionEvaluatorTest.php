@@ -105,7 +105,8 @@ final class AssertionEvaluatorTest extends TestCase
         self::assertSame([null, null, null, 'no_match', 'invalid_expression', 'not_json'], array_column($results, 'error'));
 
         $wide = new AssertionResponse(200, [], '<r>' . str_repeat('<i/>', 10_001) . '</r>', 1);
-        self::assertSame('too_many_nodes', $evaluator->evaluate([self::assertion(AssertionType::XPath, '//i', AssertionOperator::Exists)], $wide)[0]['error']);
+        self::assertSame('too_large', $evaluator->evaluate([self::assertion(AssertionType::XPath, '//i', AssertionOperator::Exists)], $wide)[0]['error']);
+        self::assertSame('too_many_nodes', (new AssertionEvaluator(maxXmlNodes: 20_000))->evaluate([self::assertion(AssertionType::XPath, '//i', AssertionOperator::Exists)], $wide)[0]['error']);
         $doctype = new AssertionResponse(200, [], '<!DOCTYPE r><r/>', 1);
         self::assertSame('dtd_refused', $evaluator->evaluate([self::assertion(AssertionType::XPath, '/r', AssertionOperator::Exists)], $doctype)[0]['error']);
     }
@@ -128,6 +129,52 @@ final class AssertionEvaluatorTest extends TestCase
         $none = new AssertionResponse(null, [], null, 0, false);
         $all  = $evaluator->evaluate([self::assertion(AssertionType::Status, null, AssertionOperator::Equals, '200')], $none);
         self::assertSame([false, 'no_response'], [$all[0]['passed'], $all[0]['error']]);
+    }
+
+    public function testTheEvaluationDeadlineAndCostlyXPath(): void
+    {
+        // Audit ZIC-1: a quadratic XPath never runs.
+        $xml = new AssertionResponse(200, [], self::XML, 1);
+        self::assertSame('too_complex', (new AssertionEvaluator())->evaluate([self::assertion(AssertionType::XPath, '//m:i[following::m:i]', AssertionOperator::Exists)], $xml)[0]['error']);
+
+        // A 1 ms budget: parsing the large body alone spends it, the assertion in progress and the next ones stop.
+        $evaluator = new AssertionEvaluator(timeLimitMs: 1);
+        $json      = new AssertionResponse(200, [], '[' . str_repeat('{"a":1},', 200_000) . '{"a":2}]', 1);
+        $results   = $evaluator->evaluate([
+            self::assertion(AssertionType::JsonPath, '$[0].a', AssertionOperator::Equals, '1'),
+            self::assertion(AssertionType::Status, null, AssertionOperator::Equals, '200'),
+        ], $json);
+        self::assertSame([[false, 'too_complex'], [false, 'too_complex']], [[$results[0]['passed'], $results[0]['error']], [$results[1]['passed'], $results[1]['error']]]);
+        self::assertSame('schema_too_complex', $evaluator->evaluate([self::assertion(AssertionType::JsonSchema, null, AssertionOperator::Valid, '{"type":"array"}')], $json)[0]['error']);
+        $bigXml = new AssertionResponse(200, [], '<r>' . str_repeat('<i>1</i>', 200_000) . '</r>', 1);
+        self::assertSame('too_complex', $evaluator->evaluate([self::assertion(AssertionType::XPath, '/r/i[1]', AssertionOperator::Equals, '1')], $bigXml)[0]['error']);
+
+        // 0 = no deadline: the same assertions pass.
+        $unbounded = new AssertionEvaluator(timeLimitMs: 0, maxXmlNodes: 1_000_000);
+        self::assertTrue($unbounded->evaluate([self::assertion(AssertionType::JsonPath, '$[0].a', AssertionOperator::Equals, '1')], $json)[0]['passed']);
+        self::assertTrue($unbounded->evaluate([self::assertion(AssertionType::XPath, '/r/i[1]', AssertionOperator::Equals, '1')], $bigXml)[0]['passed']);
+    }
+
+    public function testXPathIsNotEvaluatedOnADocumentAboveTheNodeCap(): void
+    {
+        // Audit ZIH-1: the input is bounded, whatever the expression costs.
+        $xml = new AssertionResponse(200, [], '<r>' . str_repeat('<a>1</a>', 3_000) . '</r>', 1);
+        $one = [self::assertion(AssertionType::XPath, '/r/a[1]', AssertionOperator::Equals, '1')];
+        self::assertSame([false, 'too_large'], [($r = (new AssertionEvaluator())->evaluate($one, $xml)[0])['passed'], $r['error']]);
+        self::assertTrue((new AssertionEvaluator(maxXmlNodes: 6_001))->evaluate($one, $xml)[0]['passed']);
+        self::assertSame('too_large', (new AssertionEvaluator(maxXmlNodes: 6_000))->evaluate($one, $xml)[0]['error']);
+        // Audit ZIH-8: and its text.
+        self::assertSame('too_large', (new AssertionEvaluator(maxXmlNodes: 6_001, maxXmlBytes: 2_999))->evaluate($one, $xml)[0]['error']);
+        self::assertTrue((new AssertionEvaluator(maxXmlNodes: 6_001, maxXmlBytes: 3_000))->evaluate($one, $xml)[0]['passed']);
+        // Audit ZIH-7: namespaces, refused when the body is parsed.
+        $namespaces = new AssertionResponse(200, [], '<r' . str_repeat(' xmlns:p="urn:p"', 1) . '></r>', 1);
+        self::assertTrue((new AssertionEvaluator())->evaluate([self::assertion(AssertionType::XPath, '/r', AssertionOperator::Exists)], $namespaces)[0]['passed']);
+        $many = '<r';
+        for ($i = 0; $i <= 64; ++$i) {
+            $many .= ' xmlns:p' . $i . '="urn:p"';
+        }
+        $namespaces = new AssertionResponse(200, [], $many . '/>', 1);
+        self::assertSame('too_large', (new AssertionEvaluator())->evaluate([self::assertion(AssertionType::XPath, '/r', AssertionOperator::Exists)], $namespaces)[0]['error']);
     }
 
     public function testExcerptsAreMaskedAndCapped(): void

@@ -6,12 +6,15 @@ namespace Nowo\ApiStudioBundle\Tests\Unit\Assertion;
 
 use InvalidArgumentException;
 use LengthException;
+use Nowo\ApiStudioBundle\Assertion\EvaluationDeadline;
+use Nowo\ApiStudioBundle\Assertion\EvaluationTooComplexException;
 use Nowo\ApiStudioBundle\Assertion\JsonPath;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 use function array_fill;
 use function str_repeat;
+use function usleep;
 
 final class JsonPathTest extends TestCase
 {
@@ -94,5 +97,17 @@ final class JsonPathTest extends TestCase
 
         $this->expectException(LengthException::class);
         JsonPath::select($wide, '$..*');
+    }
+
+    public function testTheDeadlineStopsTheSelection(): void
+    {
+        // Audit ZIC-1: checked per segment and per descended container.
+        self::assertSame(['a', 'b', 'm'], JsonPath::select(self::DOCUMENT, '$..name', EvaluationDeadline::in(60_000)));
+        self::assertSame([7], JsonPath::select(self::DOCUMENT, '$.id', EvaluationDeadline::none()));
+
+        $deadline = EvaluationDeadline::in(1);
+        usleep(3_000);
+        $this->expectException(EvaluationTooComplexException::class);
+        JsonPath::select(self::DOCUMENT, '$..name', $deadline);
     }
 }

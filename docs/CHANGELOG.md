@@ -81,6 +81,97 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Folds of audits ZIC and ZIH (1.27.0), released as a minor: no schema change, no API break; behaviour changes listed
+(below and in [UPGRADING](UPGRADING.md#to-1280)); the new run limits are off by default.
+
+### Added
+
+- **Run limits (audit ZIC-3), off by default.** `runner.max_concurrent_runs` (null = no limit): most runs one actor has
+  running at once in a workspace, counted under the workspace row lock in the same transaction as the insert of the
+  new run (two starts cannot pass it; a running row older than `max_run_seconds` + 5 minutes, or 1 hour without it, is
+  a dead process and not counted); one more is refused before anything is written or sent (`run.refused.too_many_running`,
+  422 on the page, exit 2 for `nowo:api-studio:run`). `runner.max_run_seconds` (null = no limit): wall-clock time of one
+  run, checked before each request; past it the run stops and finishes `failed` with the code `time_limit` (shown on the
+  run page as *Stopped*, in the JSON report as `denied_code`, in the command output). New constants
+  `RunRefusedException::TOO_MANY_RUNNING`, `CollectionRunner::CODE_TIME_LIMIT` / `CODE_ABORTED`.
+- **Assertion evaluation budget (audit ZIC-1).** `runner.assertion_time_limit_ms` (default 2000, 0 = none): wall-clock
+  budget of the assertions of one response (console and runs), on the monotonic clock, checked before each assertion
+  and inside the JSON Schema, JSONPath and XPath loops; past it the assertion in progress and the ones left answer
+  `too_complex` (`schema_too_complex` for a JSON Schema). `Assertion\EvaluationDeadline`,
+  `Assertion\EvaluationTooComplexException` (a `LengthException`).
+- **XPath input cap (audit ZIH-1).** `runner.assertion_max_xml_nodes` (default 5000, 100–1,000,000): an XPath assertion
+  is not evaluated on a larger XML document (nodes and attributes, counted in linear time after parsing) and answers
+  `too_large`. `XmlXPath::DEFAULT_MAX_DOCUMENT_NODES`, trailing `?int $maxDocumentNodes` on `XmlXPath::evaluate()`
+  (null = no cap) and `int $maxXmlNodes` on `AssertionEvaluator::__construct()`.
+- **XPath text and namespace caps (audits ZIH-7, ZIH-8).** `runner.assertion_max_xml_bytes` (default 262144 = 256 KiB,
+  1 KiB–2 MiB): an XPath assertion is not evaluated when the text, attribute, comment and processing-instruction values
+  of the document add up to more (`too_large`; `XmlXPath::DEFAULT_MAX_DOCUMENT_BYTES`, trailing `?int
+  $maxDocumentBytes` on `XmlXPath::evaluate()`, `int $maxXmlBytes` on `AssertionEvaluator::__construct()`). An XML
+  body with an element that has more than `XmlXPath::MAX_NAMESPACES_IN_SCOPE` (64) namespace declarations in scope, or
+  a namespace URI longer than `XmlXPath::MAX_NAMESPACE_URI_BYTES` (2 KiB, audit ZIH-10), is refused by
+  `XmlXPath::load()` before the tree is built (`too_large`; read in one linear pass), the bytes of the URIs declared
+  count against `assertion_max_xml_bytes` with the text, and the `namespace` axis is refused in expressions: libxml
+  copies and de-duplicates namespace nodes in quadratic time and memory.
+
+### Changed
+
+- **XPath cost caps (audits ZIC-1, ZIH-1, ZIH-2).** XPath runs in one native call that cannot be interrupted, so its
+  cost is bounded before it starts: by the input (the node, text and namespace caps above) and by the expression,
+  refused when saved (`assertion.error.xpath_complex`) and answering `too_complex` without running: the `namespace`,
+  `following` and `preceding` axes anywhere; the `following-sibling` / `preceding-sibling` axes outside a predicate; predicates nested deeper than 2;
+  inside a predicate the union `|`, the `ancestor` (and `-or-self`) axes and absolute paths; and more than one wide
+  step (`..`, `parent::`, the sibling axes, `//`, `descendant` / `descendant-or-self`) inside the predicates of an
+  expression, or any with nested predicates (`XmlXPath::isTooComplex()`, `XmlXPath::MAX_PREDICATE_DEPTH`). What is
+  allowed costs at worst the square of the node count, or the node count times the text bytes (a string value holds
+  at most the whole text): under a second at the default caps (measured up to 0.7 s). The deadline is checked before
+  and after the native call, not during it: the caps are what bound it.
+- **JSON Schema steps (audit ZIC-1).** Every object member, `patternProperties` test and `enum` candidate now counts
+  against `JsonSchemaCheck::MAX_STEPS` (with `uniqueItems` comparisons as before); `enum` normalises the value once.
+
+### Fixed
+
+- **A run interrupted by an exception (audit ZIC-4)** no longer stays `running` without a completed event: it is
+  finished `failed` with the code `aborted` (counts so far) while the entity manager is open, `ApiRunCompletedEvent` is
+  dispatched, and the original exception is rethrown (a failure of that bookkeeping is logged, never replaces it).
+  When the exception closed the entity manager the row is finished through the connection (`UPDATE … WHERE id = ? AND
+  status = 'running'`, audit ZIH-5).
+- **XML with a DOCTYPE in UTF-16 / UTF-32 (audit ZIC-5)** is refused after parsing (`dtd_refused`) as the byte check
+  could not see it; nothing was ever loaded or expanded (no `LIBXML_NOENT` / `LIBXML_DTDLOAD`).
+- **Server script runner (audit ZIC-9):** a `pm.sendRequest` refused by the run check now carries `code` (the
+  listener's reason) in the reply to the sidecar, as the target-missing refusal already did.
+- **Docs (audit ZIC-8):** `AssertionEvaluator` lists every error code it answers (`schema_unsupported`,
+  `schema_too_complex`, `too_complex`; no `schema_unavailable`); `CollectionRunner` documents the limits, the deadline and
+  the abort path; `ApiRun::$deniedCode` documents `time_limit` / `aborted`; README lists the runner, the assertions and
+  `nowo:api-studio:run`, with current coverage figures (REQ-TEST-007).
+
+### Security
+
+- **CSRF (audit ZIC-6):** `RunFormType` sets `csrf_protection: true` explicitly, whatever the host's form defaults;
+  negative tests for the run start and the assertion create / edit with a forged token (422, nothing written or sent).
+- **Sender enumeration (audit ZIC-2):** `RunCheckSendersTest` scans the PHP tokens of every file of `src/` (classes,
+  traits, interfaces, enums) for any reference to `RequestExecutor` / `ScriptRequestSender` (imports with or without
+  alias, `::class`, `new`, parameter and property types of any method including controller actions, service-locator
+  strings) and the bundle's service config, against explicit allow-lists; each known sender holds exactly one
+  `execute()` / `send()` call, reads the property only in the checked method and receives the class only in its
+  constructor; no other file reads a property named like a sender. Since audit ZIH-4 the sending primitives (the HTTP
+  client types, `GuardedSoapClient`, `GuardedWsdlLoader`, `ResponseBodyReader`) are referenced only from an allow-list
+  (`RequestExecutor`, `ScriptRequestSender` and the primitives themselves; none in the service config), and a string
+  `'execute'` / `'send'` (a callable) only where listed; `\SoapClient` is referenced only by `GuardedSoapClient`, and
+  no `curl_*`, socket, stream-socket or URL-opening file function (`fopen`, `file_get_contents`, `file`, `readfile`,
+  `copy`, `get_headers`, …) is called in `src/`.
+
+### Tests
+
+- **Real databases (audit ZIC-7, MySQL 8.4 / MariaDB 11.4 / PostgreSQL 16):** the assertion limit counts what a racing
+  save committed under the endpoint row lock; two run starts racing for the last running place never pass
+  `max_concurrent_runs`; the run purge never waits for a live run writing its rows; the erasure and export of
+  `started_by` are byte-exact.
+- **XPath on large documents (audit ZIH-1):** `/r/a[. = ../a]` (50 s on 32,000 nodes before) and the other allowed
+  quadratic expressions answer `too_large` at once above the cap and well under a second at it; 20,000 namespace
+  declarations on the root (110 s for `count(//*/namespace::*)` before) and 2,000 x 2,000 (1 GB) are refused at load
+  in milliseconds; 2,499 elements x 830 bytes (`contains(.., …)` 4.8 s before) answer `too_large` at once; a 400 KB
+  or 1.9 MB namespace URI (`namespace-uri()` on 4,990 elements: 8.7 s before) is refused at load.
+
 ## [1.27.0] - 2026-12-13
 
 ### Added

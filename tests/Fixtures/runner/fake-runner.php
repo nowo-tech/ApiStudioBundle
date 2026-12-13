@@ -45,8 +45,9 @@ switch ($mode) {
         $answers = [];
         foreach ([1, 2, 3] as $id) {
             $out(['v' => 1, 'kind' => 'sendRequest', 'nonce' => $nonce, 'id' => $id, 'request' => ['url' => $id === 2 ? 'http://127.0.0.1/' : 'https://93.184.215.14/x', 'method' => 'GET', 'header' => [], 'body' => null]]);
-            $reply     = json_decode((string) fgets(\STDIN), true);
-            $answers[] = isset($reply['response']) ? 'code ' . $reply['response']['code'] : 'error ' . $reply['error'];
+            $reply = json_decode((string) fgets(\STDIN), true);
+            // 1.28.0 (audit ZIC-9): a refusal carries its reason code.
+            $answers[] = isset($reply['response']) ? 'code ' . $reply['response']['code'] : 'error ' . $reply['error'] . (isset($reply['code']) ? ' [' . $reply['code'] . ']' : '');
         }
         $state['logs'] = $answers;
         $result(true, $state);
