@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.28.0] - 2026-12-13](#1280---2026-12-13)
 - [[1.27.0] - 2026-12-13](#1270---2026-12-13)
 - [[1.26.0] - 2026-12-02](#1260---2026-12-02)
 - [[1.25.0] - 2026-11-27](#1250---2026-11-27)
@@ -80,6 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-07-16](#100---2026-07-16)
 
 ## [Unreleased]
+
+## [1.28.0] - 2026-12-13
 
 Folds of audits ZIC and ZIH (1.27.0), released as a minor: no schema change, no API break; behaviour changes listed
 (below and in [UPGRADING](UPGRADING.md#to-1280)); the new run limits are off by default.
@@ -171,6 +174,8 @@ Folds of audits ZIC and ZIH (1.27.0), released as a minor: no schema change, no 
   declarations on the root (110 s for `count(//*/namespace::*)` before) and 2,000 x 2,000 (1 GB) are refused at load
   in milliseconds; 2,499 elements x 830 bytes (`contains(.., …)` 4.8 s before) answer `too_large` at once; a 400 KB
   or 1.9 MB namespace URI (`namespace-uri()` on 4,990 elements: 8.7 s before) is refused at load.
+
+[1.28.0]: https://github.com/nowo-tech/ApiStudioBundle/releases/tag/v1.28.0
 
 ## [1.27.0] - 2026-12-13
 
