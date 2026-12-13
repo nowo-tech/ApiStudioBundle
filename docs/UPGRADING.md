@@ -132,8 +132,8 @@ assertions:
 - an XPath assertion on an XML response of more than `runner.assertion_max_xml_nodes` nodes (default 5000: elements,
   text nodes, comments and attributes) answers `too_large`; raise the cap if your responses are larger (the cost of a
   quadratic expression grows with its square); the same when its text, attribute, comment and processing-instruction
-  values exceed `runner.assertion_max_xml_bytes` (default 256 KiB), or when an element has more than 64 namespace
-  declarations in scope;
+  values, with the namespace URIs declared, exceed `runner.assertion_max_xml_bytes` (default 256 KiB), when an element
+  has more than 64 namespace declarations in scope, or when a namespace URI is longer than 2 KiB;
 - the `namespace` axis (`namespace::*`) is refused in expressions;
 - refused when saved, and answering `too_complex` when evaluated: the `following` / `preceding` axes anywhere; the
   `following-sibling` / `preceding-sibling` axes outside a predicate (`//a[following-sibling::b]` is fine,

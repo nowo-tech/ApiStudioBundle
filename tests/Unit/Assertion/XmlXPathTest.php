@@ -244,6 +244,37 @@ final class XmlXPathTest extends TestCase
         XmlXPath::load('<r xmlns:a="urn:a"><a>');
     }
 
+    public function testNamespaceUrisAreCapped(): void
+    {
+        // Audit ZIH-10: one 1.9 MB URI on 4,990 elements passed both caps, and `namespace-uri()` of every node ran 8.7 s.
+        foreach ([[400_000, 1], [1_900_000, 4_990]] as [$length, $children]) {
+            $xml   = '<r xmlns:p="urn:' . str_repeat('x', $length) . '">' . str_repeat('<p:a/>', $children) . '</r>';
+            $start = hrtime(true);
+            try {
+                XmlXPath::load($xml);
+                self::fail('URI too long');
+            } catch (InvalidArgumentException $e) {
+                self::assertSame('too_large', $e->getMessage());
+            }
+            self::assertLessThan(1.0, (hrtime(true) - $start) / 1e9);
+        }
+
+        // At most MAX_NAMESPACE_URI_BYTES each, and the URIs declared count with the text.
+        $uri      = str_repeat('u', XmlXPath::MAX_NAMESPACE_URI_BYTES);
+        $document = XmlXPath::load('<r xmlns:p="' . $uri . '"><p:a>12</p:a></r>');
+        self::assertSame(['12'], XmlXPath::evaluate($document, '/r', false, null, null, XmlXPath::MAX_NAMESPACE_URI_BYTES + 2));
+        foreach ([XmlXPath::MAX_NAMESPACE_URI_BYTES + 1, 1] as $cap) {
+            try {
+                XmlXPath::evaluate($document, '/r', false, null, null, $cap);
+                self::fail('cap ' . $cap);
+            } catch (InvalidArgumentException $e) {
+                self::assertSame('too_large', $e->getMessage());
+            }
+        }
+        $this->expectExceptionMessage('too_large');
+        XmlXPath::load('<r xmlns="' . $uri . 'u"/>');
+    }
+
     public function testTheTextOfTheDocumentIsCapped(): void
     {
         // Audit ZIH-8: 2 MiB of text under the node cap made `contains(.., …)` run 4.8 s.

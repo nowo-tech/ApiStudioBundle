@@ -346,7 +346,7 @@ final class Configuration implements ConfigurationInterface
                             ->defaultValue(262144)
                             ->min(1024)
                             ->max(2097152)
-                            ->info('1.28.0: most bytes of text, attribute, comment and processing-instruction values of an XML document an XPath assertion is evaluated on; a larger one answers too_large. A string value can hold the whole text, so the cost of an expression grows with this number times the node count. An element with more than 64 namespace declarations in scope is refused too.')
+                            ->info('1.28.0: most bytes of text, attribute, comment and processing-instruction values of an XML document an XPath assertion is evaluated on; a larger one answers too_large. A string value can hold the whole text, so the cost of an expression grows with this number times the node count. The namespace URIs declared count too; an element with more than 64 namespace declarations in scope, or a URI longer than 2 KiB, is refused.')
                         ->end()
                     ->end()
                 ->end()

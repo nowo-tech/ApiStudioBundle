@@ -21,7 +21,6 @@ use function is_string;
 use function libxml_clear_errors;
 use function libxml_get_errors;
 use function libxml_use_internal_errors;
-use function max;
 use function preg_match;
 use function preg_replace;
 use function strlen;
@@ -51,8 +50,9 @@ use const PHP_INT_MAX;
  *   `$maxDocumentBytes` bytes of text, attribute, comment and processing-instruction values
  *   (`runner.assertion_max_xml_bytes`, default {@see self::DEFAULT_MAX_DOCUMENT_BYTES}; audit ZIH-8); {@see self::load()}
  *   already refused a body with an element that has more than {@see self::MAX_NAMESPACES_IN_SCOPE} namespace
- *   declarations in scope, before the tree is built (libxml copies and de-duplicates namespace nodes in quadratic time
- *   and memory, the bundle's own prefix registration included; audit ZIH-7);
+ *   declarations in scope or a namespace URI longer than {@see self::MAX_NAMESPACE_URI_BYTES}, before the tree is built
+ *   (libxml copies and de-duplicates namespace nodes in quadratic time and memory, the bundle's own prefix registration
+ *   included; audits ZIH-7 / ZIH-10), and the bytes of the URIs declared count against `$maxDocumentBytes`;
  * - the EXPRESSION ({@see self::isTooComplex()}, `too_complex`): the `namespace` axis (audit ZIH-7) and the
  *   `following` / `preceding` axes anywhere; the
  *   `following-sibling` / `preceding-sibling` axes outside a predicate; predicates nested deeper than
@@ -80,6 +80,9 @@ final class XmlXPath
 
     /** Most namespace declarations in scope on one element (the document is not evaluated above it). */
     public const MAX_NAMESPACES_IN_SCOPE = 64;
+
+    /** Longest namespace URI of a document evaluated (audit ZIH-10: `namespace-uri()` returns it for every node). */
+    public const MAX_NAMESPACE_URI_BYTES = 2_048;
 
     /** Deepest predicate nesting (`a[b[c]]` = 2). */
     public const MAX_PREDICATE_DEPTH = 2;
@@ -156,9 +159,9 @@ final class XmlXPath
     /**
      * Parses `$xml` (XXE-safe).
      *
-     * @throws InvalidArgumentException when it is not well-formed XML, carries a DOCTYPE (`dtd_refused`) or an element
-     *                                  with more than {@see self::MAX_NAMESPACES_IN_SCOPE} namespaces in scope
-     *                                  (`too_large`)
+     * @throws InvalidArgumentException when it is not well-formed XML, carries a DOCTYPE (`dtd_refused`), an element
+     *                                  with more than {@see self::MAX_NAMESPACES_IN_SCOPE} namespaces in scope or a
+     *                                  namespace URI longer than {@see self::MAX_NAMESPACE_URI_BYTES} (`too_large`)
      */
     public static function load(string $xml): DOMDocument
     {
@@ -167,7 +170,7 @@ final class XmlXPath
         }
         // 1.28.0 (audit ZIH-7): before the tree is built, so no namespace node is ever copied (XPath and the prefix
         // registration of evaluate() included).
-        if ($xml !== '' && self::namespacesInScope($xml) > self::MAX_NAMESPACES_IN_SCOPE) {
+        if ($xml !== '' && self::namespaces($xml)['refused']) {
             throw new InvalidArgumentException('too_large');
         }
 
@@ -223,8 +226,13 @@ final class XmlXPath
             throw new InvalidArgumentException('too_large');
         }
         // Audit ZIH-8: the bytes a string value can hold (any node's is part of the whole text).
-        if ($maxDocumentBytes !== null && self::textBytes($document, $xpath) > $maxDocumentBytes) {
-            throw new InvalidArgumentException('too_large');
+        if ($maxDocumentBytes !== null) {
+            $bytes = self::textBytes($document, $xpath);
+            // Audit ZIH-10: the namespace URIs declared count with the text (serialising is linear here: the node cap
+            // held and load() refused too many or too long declarations).
+            if ($bytes > $maxDocumentBytes || $bytes + self::namespaces((string) $document->saveXML())['bytes'] > $maxDocumentBytes) {
+                throw new InvalidArgumentException('too_large');
+            }
         }
         $root = $document->documentElement;
         if ($root instanceof DOMElement) {
@@ -290,20 +298,25 @@ final class XmlXPath
     }
 
     /**
-     * The most namespace declarations in scope on one element of `$xml`, read in one linear pass (stops past
-     * {@see self::MAX_NAMESPACES_IN_SCOPE}; a body that is not XML answers what was read, the parser refuses it next).
+     * The namespace declarations of `$xml`, read in one linear pass: the bytes of the URIs declared, and whether an
+     * element has more than {@see self::MAX_NAMESPACES_IN_SCOPE} in scope or a URI is longer than
+     * {@see self::MAX_NAMESPACE_URI_BYTES} (the pass stops there). A body that is not XML answers what was read, the
+     * parser refuses it next.
+     *
+     * @return array{refused: bool, bytes: int}
      */
-    private static function namespacesInScope(string $xml): int
+    private static function namespaces(string $xml): array
     {
         $reader = XMLReader::XML($xml, null, LIBXML_NONET);
         if (!$reader instanceof XMLReader) {
-            return PHP_INT_MAX; // @codeCoverageIgnore
+            return ['refused' => true, 'bytes' => PHP_INT_MAX]; // @codeCoverageIgnore
         }
         $scopes   = [0];
-        $most     = 0;
+        $bytes    = 0;
+        $refused  = false;
         $previous = libxml_use_internal_errors(true);
         try {
-            while ($reader->read()) {
+            while (!$refused && $reader->read()) {
                 if ($reader->nodeType !== XMLReader::ELEMENT) {
                     continue;
                 }
@@ -313,15 +326,15 @@ final class XmlXPath
                     do {
                         if ($reader->namespaceURI === 'http://www.w3.org/2000/xmlns/') {
                             ++$declared;
+                            $length = strlen($reader->value);
+                            $bytes += $length;
+                            $refused = $refused || $length > self::MAX_NAMESPACE_URI_BYTES;
                         }
                     } while ($reader->moveToNextAttribute());
                     $reader->moveToElement();
                 }
                 $inScope = ($scopes[$depth] ?? 0) + $declared;
-                $most    = max($most, $inScope);
-                if ($most > self::MAX_NAMESPACES_IN_SCOPE) {
-                    break;
-                }
+                $refused = $refused || $inScope > self::MAX_NAMESPACES_IN_SCOPE;
                 if (!$reader->isEmptyElement) {
                     $scopes[$depth + 1] = $inScope;
                 }
@@ -332,7 +345,7 @@ final class XmlXPath
             libxml_use_internal_errors($previous);
         }
 
-        return $most;
+        return ['refused' => $refused, 'bytes' => $bytes];
     }
 
     /**

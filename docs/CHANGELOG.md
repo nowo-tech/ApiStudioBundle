@@ -107,9 +107,11 @@ Folds of audits ZIC and ZIH (1.27.0), released as a minor: no schema change, no 
   1 KiB–2 MiB): an XPath assertion is not evaluated when the text, attribute, comment and processing-instruction values
   of the document add up to more (`too_large`; `XmlXPath::DEFAULT_MAX_DOCUMENT_BYTES`, trailing `?int
   $maxDocumentBytes` on `XmlXPath::evaluate()`, `int $maxXmlBytes` on `AssertionEvaluator::__construct()`). An XML
-  body with an element that has more than `XmlXPath::MAX_NAMESPACES_IN_SCOPE` (64) namespace declarations in scope is
-  refused by `XmlXPath::load()` before the tree is built (`too_large`; read in one linear pass), and the `namespace`
-  axis is refused in expressions: libxml copies and de-duplicates namespace nodes in quadratic time and memory.
+  body with an element that has more than `XmlXPath::MAX_NAMESPACES_IN_SCOPE` (64) namespace declarations in scope, or
+  a namespace URI longer than `XmlXPath::MAX_NAMESPACE_URI_BYTES` (2 KiB, audit ZIH-10), is refused by
+  `XmlXPath::load()` before the tree is built (`too_large`; read in one linear pass), the bytes of the URIs declared
+  count against `assertion_max_xml_bytes` with the text, and the `namespace` axis is refused in expressions: libxml
+  copies and de-duplicates namespace nodes in quadratic time and memory.
 
 ### Changed
 
@@ -167,7 +169,8 @@ Folds of audits ZIC and ZIH (1.27.0), released as a minor: no schema change, no 
 - **XPath on large documents (audit ZIH-1):** `/r/a[. = ../a]` (50 s on 32,000 nodes before) and the other allowed
   quadratic expressions answer `too_large` at once above the cap and well under a second at it; 20,000 namespace
   declarations on the root (110 s for `count(//*/namespace::*)` before) and 2,000 x 2,000 (1 GB) are refused at load
-  in milliseconds; 2,499 elements x 830 bytes (`contains(.., …)` 4.8 s before) answer `too_large` at once.
+  in milliseconds; 2,499 elements x 830 bytes (`contains(.., …)` 4.8 s before) answer `too_large` at once; a 400 KB
+  or 1.9 MB namespace URI (`namespace-uri()` on 4,990 elements: 8.7 s before) is refused at load.
 
 ## [1.27.0] - 2026-12-13
 
