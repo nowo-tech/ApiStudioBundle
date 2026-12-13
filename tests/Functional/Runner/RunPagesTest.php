@@ -13,6 +13,7 @@ use Nowo\ApiStudioBundle\Event\ApiRequestRunCheckEvent;
 use Nowo\ApiStudioBundle\Event\ApiRunCompletedEvent;
 use Nowo\ApiStudioBundle\Runner\CollectionRunner;
 use Nowo\ApiStudioBundle\Tests\Support\LimitCheckRecorder;
+use ReflectionMethod;
 use RuntimeException;
 use Symfony\Component\DomCrawler\Field\ChoiceFormField;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -209,6 +210,45 @@ final class RunPagesTest extends RunnerTestCase
             self::assertSame('listener broke', $e->getMessage());
         }
         self::assertSame([RunStatus::Failed, CollectionRunner::CODE_ABORTED], [$this->lastRun()->getStatus(), $this->lastRun()->getDeniedCode()]);
+    }
+
+    public function testAnAbortedRunIsFinishedThroughTheConnectionWhenTheEntityManagerClosed(): void
+    {
+        // Audit ZIH-5: a failed flush closes the entity manager; the row is finished through the connection.
+        $manager    = $this->entityManager();
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        $dispatcher->addListener(ApiRequestExecutedEvent::class, static function () use ($manager): void {
+            $manager->close();
+            throw new RuntimeException('flush broke');
+        });
+
+        $crawler = $this->client->request('GET', $this->runsUrl(sprintf('/services/%d/run', $this->run['service'])));
+        try {
+            $this->client->submit($crawler->filter('form[name="run_form"]')->form());
+            self::fail('the exception reaches the caller');
+        } catch (RuntimeException $e) {
+            self::assertSame('flush broke', $e->getMessage());
+        }
+
+        self::assertFalse($manager->isOpen());
+        $table = $manager->getClassMetadata(ApiRun::class)->getTableName();
+        $rows  = $manager->getConnection()->fetchAllAssociative(sprintf('SELECT status, denied_code, finished_at FROM %s', $table));
+        self::assertCount(1, $rows);
+        self::assertSame(['failed', CollectionRunner::CODE_ABORTED], [$rows[0]['status'], $rows[0]['denied_code']]);
+        self::assertNotNull($rows[0]['finished_at']);
+        $completed = array_values(array_filter($this->events, static fn (object $e): bool => $e instanceof ApiRunCompletedEvent));
+        self::assertSame(['failed'], array_map(static fn (ApiRunCompletedEvent $e): string => $e->status, $completed));
+
+        // Only a running row is finished: one another process finished first keeps its answer.
+        $manager->getConnection()->executeStatement(sprintf("UPDATE %s SET status = 'passed', denied_code = NULL", $table));
+        $method = new ReflectionMethod(CollectionRunner::class, 'finishClosed');
+        $runner = self::getContainer()->get(CollectionRunner::class);
+        $run    = $manager->getRepository(ApiRun::class)->findOneBy([]);
+        self::assertInstanceOf(ApiRun::class, $run);
+        $run->finish(RunStatus::Failed, 0, 0, 0, 0, 0, CollectionRunner::CODE_ABORTED);
+        $method->invoke($runner, $run);
+        self::assertSame(['passed', null], array_values($manager->getConnection()->fetchAssociative(sprintf('SELECT status, denied_code FROM %s', $table)) ?: []));
     }
 
     public function testScope(): void

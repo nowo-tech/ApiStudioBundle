@@ -26,7 +26,7 @@ use function sprintf;
 use function usleep;
 
 /**
- * 1.27.1 (audit ZIC-3): `runner.max_concurrent_runs` (running runs per actor and workspace, counted under the
+ * 1.28.0 (audit ZIC-3): `runner.max_concurrent_runs` (running runs per actor and workspace, counted under the
  * workspace row lock; dead rows past the window are not counted) and `runner.max_run_seconds` (checked before each
  * request; the run finishes `failed` with the code `time_limit`). The "runner_limits" kernel: 1 run, 1 second.
  */

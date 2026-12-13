@@ -218,7 +218,7 @@ final class RunCollectionCommand extends Command
             match ($run->getStatus()) {
                 RunStatus::Passed => $io->success($summary),
                 RunStatus::Denied => $io->error($summary . sprintf(' Stopped: a request was not sent, a limit of the account was reached (%s).', (string) $run->getDeniedCode())),
-                // 1.27.1: a failed run stopped by runner.max_run_seconds carries its code.
+                // 1.28.0: a failed run stopped by runner.max_run_seconds carries its code.
                 default => $io->error($summary . ($run->getDeniedCode() !== null ? sprintf(' Stopped (%s).', $run->getDeniedCode()) : '')),
             };
 

@@ -35,7 +35,7 @@ services:
             - '../../Seed/{EndpointSeed,EnvironmentSeed,SecretReferenceSeed,SeedStats,SeedValidation,ServiceSeed,VariableSeed,WorkspaceSeed,WorkspaceSeedResult}.php'
             # 1.19 value objects of the workspace query port.
             - '../../Query/{ApiWorkspaceCriteria,ApiWorkspacePage,ApiWorkspaceSort,ApiWorkspaceView}.php'
-            # 1.27.1 value objects of the assertion evaluation budget.
+            # 1.28.0 value objects of the assertion evaluation budget.
             - '../../Assertion/{EvaluationDeadline,EvaluationTooComplexException}.php'
             # 1.20 row versions: the stale-edit exception and the static guard (the listener stays a service).
             - '../../Concurrency/'
@@ -252,10 +252,11 @@ services:
         arguments:
             $enabled: '%nowo_api_studio.runner.enabled%'
 
-    # 1.27.1 (audit ZIC-1): wall-clock budget of one evaluation.
+    # 1.28.0 (audit ZIC-1): wall-clock budget of one evaluation.
     Nowo\ApiStudioBundle\Assertion\AssertionEvaluator:
         arguments:
             $timeLimitMs: '%nowo_api_studio.runner.assertion_time_limit_ms%'
+            $maxXmlNodes: '%nowo_api_studio.runner.assertion_max_xml_nodes%'
 
     Nowo\ApiStudioBundle\Runner\CollectionRunner:
         arguments:

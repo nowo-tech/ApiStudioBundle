@@ -7,7 +7,7 @@ namespace Nowo\ApiStudioBundle\Assertion;
 use function hrtime;
 
 /**
- * The wall-clock budget of one {@see AssertionEvaluator::evaluate()} call (1.27.1, audit ZIC-1), on the monotonic
+ * The wall-clock budget of one {@see AssertionEvaluator::evaluate()} call (1.28.0, audit ZIC-1), on the monotonic
  * clock (`hrtime`): checked before each assertion and inside the JSON Schema, JSONPath and XPath loops, so a costly
  * assertion stops with `too_complex` / `schema_too_complex` instead of holding the worker. Immutable, created per
  * evaluation (worker-safe).

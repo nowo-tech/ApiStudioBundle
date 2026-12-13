@@ -52,7 +52,7 @@ use const JSON_THROW_ON_ERROR;
  * Limits: schemas of at most {@see self::MAX_SCHEMA_BYTES}, documents and schemas parsed to a depth of
  * {@see self::MAX_DEPTH}, `$ref` chains of at most {@see self::MAX_REF_DEPTH}, at most {@see self::MAX_STEPS} schema
  * checks per evaluation (`schema_too_complex` beyond; every object member, `patternProperties` test, `enum` candidate and
- * `uniqueItems` comparison counts as one since 1.27.1) and the caller's {@see EvaluationDeadline}. Patterns go through
+ * `uniqueItems` comparison counts as one since 1.28.0) and the caller's {@see EvaluationDeadline}. Patterns go through
  * {@see Pattern}. Stateless.
  */
 final class JsonSchemaCheck
@@ -397,7 +397,7 @@ final class JsonSchemaCheck
         $properties = is_array($schema['properties'] ?? null) ? $schema['properties'] : [];
         $patterns   = is_array($schema['patternProperties'] ?? null) ? $schema['patternProperties'] : [];
         foreach ($members as $name => $value) {
-            // 1.27.1 (audit ZIC-1): every member and every patternProperties test counts against the budget.
+            // 1.28.0 (audit ZIC-1): every member and every patternProperties test counts against the budget.
             self::step($steps, $deadline);
             $name  = (string) $name;
             $path  = $pointer . '/' . self::escape($name);

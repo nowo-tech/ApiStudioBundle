@@ -181,7 +181,7 @@ final class ProcessScriptRunnerTest extends TestCase
 
         $result = $runner->run(new ScriptRunRequest($base->scripts, $base->variables, $base->body, $base->headers, $base->queryParams, globals: $base->globals, collectionVariables: $base->collectionVariables, runTests: true, limits: $base->limits, target: $target));
 
-        // 1.27.1 (audit ZIC-9): the denied reply carries the run check's reason code, as the target-missing one does.
+        // 1.28.0 (audit ZIC-9): the denied reply carries the run check's reason code, as the target-missing one does.
         self::assertSame(['code 201', 'error pm.sendRequest: The request was not sent: a limit of the account was reached. [runs_exhausted]', 'error pm.sendRequest: request budget exhausted.'], $result->logs);
         self::assertSame(1, $sent->count);
         self::assertSame(2, $checks->count());

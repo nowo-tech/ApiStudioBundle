@@ -38,6 +38,7 @@ use Nowo\ApiStudioBundle\Tests\Support\PrivacyOrmTrait;
 use Nowo\ApiStudioBundle\Tests\Support\ScopeManagerRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use Symfony\Component\HttpClient\MockHttpClient;
 
 use function array_column;
@@ -47,7 +48,7 @@ use function is_string;
 use function sprintf;
 
 /**
- * 1.27.1 (audit ZIC-7, REQ-RUNTIME-003) the collection runner on real servers (MySQL 8.4, MariaDB 11.4,
+ * 1.28.0 (audit ZIC-7, REQ-RUNTIME-003) the collection runner on real servers (MySQL 8.4, MariaDB 11.4,
  * PostgreSQL 16):
  *
  * - the assertion limit per endpoint: a save that waits on the endpoint row lock counts the assertion the other save
@@ -212,6 +213,36 @@ final class RunnerDatabaseTest extends TestCase
         self::assertEqualsCanonicalizing(['u:usera', 'u:UserA ', 'u:jose'], $this->connection->fetchFirstColumn('SELECT started_by FROM api_studio_run WHERE started_by IS NOT NULL'));
         self::assertSame(5, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM api_studio_run'), 'runs keep their counts; only the actor goes');
         $this->assertUsable();
+    }
+
+    #[DataProvider('servers')]
+    public function testAnAbortedRunIsFinishedThroughTheConnectionOnceTheManagerClosed(string $variable): void
+    {
+        // Audit ZIH-5: the types of the finishing UPDATE (enum string, counts, immutable date) on each engine.
+        $endpoint  = $this->boot($variable);
+        $workspace = $endpoint->getService()?->getWorkspace();
+        self::assertInstanceOf(ApiWorkspace::class, $workspace);
+        $em       = $this->em();
+        $running  = new ApiRun($workspace, 'Running', ApiRun::SOURCE_CLI, 1);
+        $finished = new ApiRun($workspace, 'Finished', ApiRun::SOURCE_CLI, 1);
+        $em->persist($running);
+        $em->persist($finished);
+        $em->flush();
+        $finished->finish(RunStatus::Passed, 1, 1, 0, 0, 0);
+        $em->flush();
+        $em->close();
+
+        $runner = $this->runner();
+        $method = new ReflectionMethod(CollectionRunner::class, 'finishClosed');
+        foreach ([$running, $finished] as $run) {
+            $run->finish(RunStatus::Failed, 3, 1, 2, 4, 5, CollectionRunner::CODE_ABORTED);
+            $method->invoke($runner, $run);
+        }
+
+        $rows = $this->connection->fetchAllAssociative('SELECT target_name, status, request_count, passed_count, failed_count, assertions_passed, assertions_failed, denied_code, finished_at FROM api_studio_run ORDER BY id');
+        self::assertSame(['Running', 'failed', 3, 1, 2, 4, 5, 'aborted'], [$rows[0]['target_name'], $rows[0]['status'], (int) $rows[0]['request_count'], (int) $rows[0]['passed_count'], (int) $rows[0]['failed_count'], (int) $rows[0]['assertions_passed'], (int) $rows[0]['assertions_failed'], $rows[0]['denied_code']]);
+        self::assertNotNull($rows[0]['finished_at']);
+        self::assertSame(['Finished', 'passed', 1, null], [$rows[1]['target_name'], $rows[1]['status'], (int) $rows[1]['request_count'], $rows[1]['denied_code']], 'a row another process finished keeps its answer');
     }
 
     private function boot(string $variable): ApiEndpoint

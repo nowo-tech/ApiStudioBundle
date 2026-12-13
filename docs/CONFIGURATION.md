@@ -68,9 +68,10 @@ nowo_api_studio:
         max_iterations: 10
         max_assertions_per_endpoint: 20
         retention_days: 30       # nowo:api-studio:runs:purge deletes older runs (0 = keep forever)
-        max_concurrent_runs: ~   # 1.27.1: running runs per actor and workspace (null = no limit)
-        max_run_seconds: ~       # 1.27.1: wall-clock time of one run (null = no limit)
-        assertion_time_limit_ms: 2000  # 1.27.1: budget of the assertions of one response (0 = none)
+        max_concurrent_runs: ~   # 1.28.0: running runs per actor and workspace (null = no limit)
+        max_run_seconds: ~       # 1.28.0: wall-clock time of one run (null = no limit)
+        assertion_time_limit_ms: 2000  # 1.28.0: budget of the assertions of one response (0 = none)
+        assertion_max_xml_nodes: 5000  # 1.28.0: largest XML document an XPath assertion is evaluated on
     scripts:
         mode: inline             # inline (deprecated in 1.15) | sandbox (1.15) | disabled
         limits:
@@ -162,9 +163,10 @@ nowo_api_studio:
 | `runner.max_iterations` | **1.27.0.** Most iterations of one run (1–1000, default `10`). |
 | `runner.max_assertions_per_endpoint` | **1.27.0.** Most assertions one endpoint holds (1–100, default `20`). |
 | `runner.retention_days` | **1.27.0.** Runs older than this many days (and their results) are deleted by `nowo:api-studio:runs:purge` (schedule it; batches of `history.purge_batch_size`). `0` = keep forever. Default `30`. |
-| `runner.max_concurrent_runs` | **1.27.1.** Most runs one actor has running at once in a workspace (1–1000, default `null` = no limit), counted under the workspace row lock with the insert of the new run; one more is refused before anything is written or sent. A running row older than `max_run_seconds` + 5 minutes (1 hour without it) is a dead process and not counted. |
-| `runner.max_run_seconds` | **1.27.1.** Wall-clock time of one run (1–86400, default `null` = no limit), checked before each request; past it the run stops and finishes `failed` with the code `time_limit`. A request already sent keeps its own timeout. |
-| `runner.assertion_time_limit_ms` | **1.27.1.** Wall-clock budget of the assertions of one response, console and runs (0–60000, default `2000`; `0` = no deadline, the step and node limits still apply). Past it the assertion in progress and the ones left answer `too_complex` (`schema_too_complex` for a JSON Schema). |
+| `runner.max_concurrent_runs` | **1.28.0.** Most runs one actor has running at once in a workspace (1–1000, default `null` = no limit), counted under the workspace row lock with the insert of the new run; one more is refused before anything is written or sent. A running row older than `max_run_seconds` + 5 minutes (1 hour without it) is a dead process and not counted. |
+| `runner.max_run_seconds` | **1.28.0.** Wall-clock time of one run (1–86400, default `null` = no limit), checked before each request; past it the run stops and finishes `failed` with the code `time_limit`. A request already sent keeps its own timeout. |
+| `runner.assertion_time_limit_ms` | **1.28.0.** Wall-clock budget of the assertions of one response, console and runs (0–60000, default `2000`; `0` = no deadline, the step and node limits still apply). Past it the assertion in progress and the ones left answer `too_complex` (`schema_too_complex` for a JSON Schema). |
+| `runner.assertion_max_xml_nodes` | **1.28.0.** Largest XML document (elements, text nodes, comments, processing instructions and attributes) an XPath assertion is evaluated on (100–1000000, default `5000`); a larger one answers `too_large`. XPath runs in one native call that cannot be interrupted: the expressions allowed are at worst quadratic, so their cost grows with the square of this number (about half a second at 5000). |
 | `security.folder_permission_checker` | **1.14.** Service id implementing `ApiStudioFolderPermissionCheckerInterface` (with `folders.enabled`): folder-level sharing on top of the workspace decisions. It can only deny: hidden folders and their endpoints answer 404 and are left out of the tree, lists and exports; denied actions inside a visible folder answer 403. Null = folders follow their workspace. |
 | `secrets.encrypt` | Encrypt environment variables marked `secret` at rest with sodium (default `true`). |
 | `secrets.encryption_key` | Optional key material; defaults to `kernel.secret` when null. Changing it (or `kernel.secret`) makes the stored secrets unreadable: they fail closed (never sent or exported, shown as *Needs re-entry*). `nowo:api-studio:secrets:status` lists them. |

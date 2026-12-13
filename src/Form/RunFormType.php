@@ -63,7 +63,7 @@ final class RunFormType extends AbstractType
             'environments'       => [],
             'max_iterations'     => 10,
             'translation_domain' => ApiStudioBundle::TRANSLATION_DOMAIN,
-            // 1.27.1 (audit ZIC-6): explicit, whatever the host's form defaults (the POST starts a run that sends).
+            // 1.28.0 (audit ZIC-6): explicit, whatever the host's form defaults (the POST starts a run that sends).
             'csrf_protection' => true,
         ]);
         $resolver->setAllowedTypes('folders', 'array');

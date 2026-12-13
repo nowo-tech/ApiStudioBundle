@@ -81,7 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Fold of audit ZIC (1.27.0): no schema change, no BC break; the new run limits are off by default.
+Folds of audits ZIC and ZIH (1.27.0), released as a minor: no schema change, no API break; behaviour changes listed
+(below and in [UPGRADING](UPGRADING.md#to-1280)); the new run limits are off by default.
 
 ### Added
 
@@ -98,14 +99,22 @@ Fold of audit ZIC (1.27.0): no schema change, no BC break; the new run limits ar
   and inside the JSON Schema, JSONPath and XPath loops; past it the assertion in progress and the ones left answer
   `too_complex` (`schema_too_complex` for a JSON Schema). `Assertion\EvaluationDeadline`,
   `Assertion\EvaluationTooComplexException` (a `LengthException`).
+- **XPath input cap (audit ZIH-1).** `runner.assertion_max_xml_nodes` (default 5000, 100–1,000,000): an XPath assertion
+  is not evaluated on a larger XML document (nodes and attributes, counted in linear time after parsing) and answers
+  `too_large`. `XmlXPath::DEFAULT_MAX_DOCUMENT_NODES`, trailing `?int $maxDocumentNodes` on `XmlXPath::evaluate()`
+  (null = no cap) and `int $maxXmlNodes` on `AssertionEvaluator::__construct()`.
 
 ### Changed
 
-- **XPath cost caps (audit ZIC-1).** XPath runs in one native call that cannot be interrupted, so expressions whose cost
-  grows with the square of the document are refused when saved (`assertion.error.xpath_complex`) and answer
-  `too_complex` without running: the `following` / `preceding` (and `-sibling`) axes anywhere, predicates nested deeper
-  than 2, and inside a predicate `//`, the `descendant` / `ancestor` (and `-or-self`) axes and absolute paths
-  (`XmlXPath::isTooComplex()`, `XmlXPath::MAX_PREDICATE_DEPTH`).
+- **XPath cost caps (audits ZIC-1, ZIH-1, ZIH-2).** XPath runs in one native call that cannot be interrupted, so its
+  cost is bounded before it starts: by the input (the node cap above) and by the expression, refused when saved
+  (`assertion.error.xpath_complex`) and answering `too_complex` without running: the `following` / `preceding` axes
+  anywhere; the `following-sibling` / `preceding-sibling` axes outside a predicate; predicates nested deeper than 2;
+  inside a predicate the union `|`, the `ancestor` (and `-or-self`) axes and absolute paths; and more than one wide
+  step (`..`, `parent::`, the sibling axes, `//`, `descendant` / `descendant-or-self`) inside the predicates of an
+  expression, or any with nested predicates (`XmlXPath::isTooComplex()`, `XmlXPath::MAX_PREDICATE_DEPTH`). What is
+  allowed stays at worst quadratic in a capped document (about half a second at the default cap): a cheap expression
+  on a large document is not guaranteed to finish before the deadline is checked, the cap is what bounds it.
 - **JSON Schema steps (audit ZIC-1).** Every object member, `patternProperties` test and `enum` candidate now counts
   against `JsonSchemaCheck::MAX_STEPS` (with `uniqueItems` comparisons as before); `enum` normalises the value once.
 
@@ -114,6 +123,8 @@ Fold of audit ZIC (1.27.0): no schema change, no BC break; the new run limits ar
 - **A run interrupted by an exception (audit ZIC-4)** no longer stays `running` without a completed event: it is
   finished `failed` with the code `aborted` (counts so far) while the entity manager is open, `ApiRunCompletedEvent` is
   dispatched, and the original exception is rethrown (a failure of that bookkeeping is logged, never replaces it).
+  When the exception closed the entity manager the row is finished through the connection (`UPDATE … WHERE id = ? AND
+  status = 'running'`, audit ZIH-5).
 - **XML with a DOCTYPE in UTF-16 / UTF-32 (audit ZIC-5)** is refused after parsing (`dtd_refused`) as the byte check
   could not see it; nothing was ever loaded or expanded (no `LIBXML_NOENT` / `LIBXML_DTDLOAD`).
 - **Server script runner (audit ZIC-9):** a `pm.sendRequest` refused by the run check now carries `code` (the
@@ -132,7 +143,10 @@ Fold of audit ZIC (1.27.0): no schema change, no BC break; the new run limits ar
   alias, `::class`, `new`, parameter and property types of any method including controller actions, service-locator
   strings) and the bundle's service config, against explicit allow-lists; each known sender holds exactly one
   `execute()` / `send()` call, reads the property only in the checked method and receives the class only in its
-  constructor; no other file reads a property named like a sender.
+  constructor; no other file reads a property named like a sender. Since audit ZIH-4 the sending primitives (the HTTP
+  client types, `GuardedSoapClient`, `GuardedWsdlLoader`, `ResponseBodyReader`) are referenced only from an allow-list
+  (`RequestExecutor`, `ScriptRequestSender` and the primitives themselves; none in the service config), and a string
+  `'execute'` / `'send'` (a callable) only where listed.
 
 ### Tests
 
@@ -140,6 +154,8 @@ Fold of audit ZIC (1.27.0): no schema change, no BC break; the new run limits ar
   save committed under the endpoint row lock; two run starts racing for the last running place never pass
   `max_concurrent_runs`; the run purge never waits for a live run writing its rows; the erasure and export of
   `started_by` are byte-exact.
+- **XPath on large documents (audit ZIH-1):** `/r/a[. = ../a]` (50 s on 32,000 nodes before) and the other allowed
+  quadratic expressions answer `too_large` at once above the cap and well under a second at it.
 
 ## [1.27.0] - 2026-12-13
 

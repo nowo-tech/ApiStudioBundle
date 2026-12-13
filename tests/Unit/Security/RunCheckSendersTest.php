@@ -11,6 +11,9 @@ use Nowo\ApiStudioBundle\Script\Runner\ProcessScriptRunner;
 use Nowo\ApiStudioBundle\Script\ScriptRequestSender;
 use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Service\RequestExecutor;
+use Nowo\ApiStudioBundle\Service\ResponseBodyReader;
+use Nowo\ApiStudioBundle\Soap\GuardedSoapClient;
+use Nowo\ApiStudioBundle\Soap\GuardedWsdlLoader;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -21,8 +24,12 @@ use ReflectionType;
 use ReflectionUnionType;
 use SplFileInfo;
 
+use function array_diff;
 use function array_keys;
 use function array_slice;
+use function array_unique;
+use function array_values;
+use function basename;
 use function file;
 use function file_get_contents;
 use function glob;
@@ -43,6 +50,7 @@ use function trim;
 
 use const PREG_OFFSET_CAPTURE;
 use const T_COMMENT;
+use const T_CONSTANT_ENCAPSED_STRING;
 use const T_DOC_COMMENT;
 use const T_INLINE_HTML;
 use const T_VARIABLE;
@@ -53,12 +61,18 @@ use const T_WHITESPACE;
  * {@see ScriptRequestSender::send()} — asks the host's run check ({@see ApiStudioLimitGuard})
  * earlier in the same method. A new sender fails here until it is listed below and asks the check before it sends.
  *
- * 1.27.1 (audit ZIC-2): scanned from the PHP tokens of every file of `src/` (classes, traits, interfaces, enums,
+ * 1.28.0 (audit ZIC-2): scanned from the PHP tokens of every file of `src/` (classes, traits, interfaces, enums,
  * comments left out): any reference to either class — an import (aliased or not), `::class`, `new`, a parameter or
  * property type (constructor, controller action, any method), a service-locator `get()` by class name or string, a
  * service reference in the bundle's YAML config — outside the allow-lists fails. In each known sender, the property is
  * read only in the checked method, only the constructor receives the class, and the file holds exactly one `execute()`
  * / `send()` call; no other file reads a property of that name.
+ *
+ * 1.28.0 (audit ZIH-4): the sending primitives under both classes — the HTTP client (`HttpClientInterface`,
+ * `NoPrivateNetworkHttpClient`, anything of the `HttpClient` namespaces), {@see GuardedSoapClient},
+ * {@see GuardedWsdlLoader}, {@see ResponseBodyReader} — are referenced only from {@see self::PRIMITIVE_USERS}, and a
+ * string `'execute'` / `'send'` (a callable such as `[$executor, 'send']`) only where {@see self::METHOD_NAME_STRINGS}
+ * allows it.
  */
 final class RunCheckSendersTest extends TestCase
 {
@@ -89,6 +103,66 @@ final class RunCheckSendersTest extends TestCase
     private const CONFIG_REFERENCES = [
         "\$sender: '@Nowo\\ApiStudioBundle\\Script\\ScriptRequestSender'",
     ];
+
+    /**
+     * Files allowed to reference a sending primitive: file => the primitive names it may use. The primitives call one
+     * another; outside them only RequestExecutor and ScriptRequestSender (which ask nothing themselves: their callers
+     * above are checked) hold an HTTP client.
+     *
+     * @var array<string, list<string>>
+     */
+    private const PRIMITIVE_USERS = [
+        'Service/RequestExecutor.php'    => ['HttpClient', 'HttpClientInterface', 'NoPrivateNetworkHttpClient', 'GuardedSoapClient', 'GuardedWsdlLoader', 'ResponseBodyReader'],
+        'Script/ScriptRequestSender.php' => ['HttpClient', 'HttpClientInterface', 'NoPrivateNetworkHttpClient', 'ResponseBodyReader'],
+        'Soap/GuardedSoapClient.php'     => ['HttpClient', 'HttpClientInterface', 'NoPrivateNetworkHttpClient', 'GuardedSoapClient', 'GuardedWsdlLoader', 'ResponseBodyReader'],
+        'Soap/GuardedWsdlLoader.php'     => ['HttpClient', 'HttpClientInterface', 'GuardedWsdlLoader', 'ResponseBodyReader'],
+        'Service/ResponseBodyReader.php' => ['HttpClient', 'HttpClientInterface', 'ResponseBodyReader'],
+        // Imported for a docblock `{@see}` only (one reference: the `use` line, checked below).
+        'Security/ExecutionUrlValidator.php' => ['HttpClient', 'NoPrivateNetworkHttpClient'],
+    ];
+
+    /** String literals naming a sending method allowed in `src/`: file => count (a route name is not a callable). */
+    private const METHOD_NAME_STRINGS = [
+        'Controller/ApiExecuteController.php' => 1,
+    ];
+
+    public function testSendingPrimitivesAreReferencedOnlyWhereAllowed(): void
+    {
+        foreach ($this->sourceFiles() as $relative => $source) {
+            $names = $this->primitives($source);
+            if ($names === []) {
+                continue;
+            }
+            self::assertArrayHasKey($relative, self::PRIMITIVE_USERS, sprintf('%s references %s: only RequestExecutor / ScriptRequestSender send (list it and ask ApiStudioLimitGuard before it sends).', $relative, implode(', ', array_keys($names))));
+            self::assertSame([], array_values(array_diff(array_keys($names), self::PRIMITIVE_USERS[$relative])), $relative . ' references a sending primitive it is not allowed to.');
+        }
+        self::assertSame([1], array_values(array_unique($this->primitives((string) file_get_contents(__DIR__ . '/../../../src/Security/ExecutionUrlValidator.php')))), 'ExecutionUrlValidator imports NoPrivateNetworkHttpClient for a docblock only.');
+
+        foreach (glob(__DIR__ . '/../../../src/Resources/config/*') ?: [] as $file) {
+            self::assertSame(0, preg_match('/http_client|HttpClient|GuardedSoapClient|GuardedWsdlLoader|ResponseBodyReader/', (string) file_get_contents($file)), basename($file) . ' wires a sending primitive into a service.');
+        }
+
+        // The detector itself.
+        self::assertSame(['HttpClientInterface' => 1], $this->primitives('<?php function a(HttpClientInterface $c) {}'));
+        self::assertSame(['HttpClient' => 2], $this->primitives('<?php use Symfony\Component\HttpClient\HttpClient as H;'));
+        self::assertSame(['GuardedSoapClient' => 1, 'ResponseBodyReader' => 1], $this->primitives('<?php new GuardedSoapClient(); ResponseBodyReader::read();'));
+        self::assertSame([], $this->primitives("<?php\n// HttpClientInterface\n\$httpClient = 1; \$x->httpClientOptions();"));
+    }
+
+    public function testNoStringNamesASendingMethod(): void
+    {
+        $found = [];
+        foreach ($this->sourceFiles() as $relative => $source) {
+            $strings = $this->methodNameStrings($source);
+            if ($strings > 0) {
+                $found[$relative] = $strings;
+            }
+        }
+        ksort($found);
+
+        self::assertSame(self::METHOD_NAME_STRINGS, $found, "A string 'execute' / 'send' in src/ (a callable such as [\$executor, 'send'] sends without the checked method): call the method by name in a listed sender.");
+        self::assertSame(2, $this->methodNameStrings("<?php call_user_func([\$e, 'execute']); \$f = [\$s, \"SEND\"]; \$g = 'sender'; // 'send'"));
+    }
 
     public function testEveryReferenceToASenderClassIsKnown(): void
     {
@@ -222,6 +296,44 @@ final class RunCheckSendersTest extends TestCase
                 continue;
             }
             if (preg_match('/(?<![A-Za-z0-9_])(?:RequestExecutor|ScriptRequestSender)(?![A-Za-z0-9_])/i', $token[1]) === 1) {
+                ++$count;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * The sending primitives a PHP source references in code: name => token count (comments and variables left out).
+     *
+     * @return array<string, int>
+     */
+    private function primitives(string $source): array
+    {
+        $names = [];
+        foreach (token_get_all($source) as $token) {
+            if (!is_array($token) || in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_VARIABLE, T_WHITESPACE, T_INLINE_HTML], true)) {
+                continue;
+            }
+            if (preg_match_all('/(?<![A-Za-z0-9_])(HttpClient|HttpClientInterface|NoPrivateNetworkHttpClient|GuardedSoapClient|GuardedWsdlLoader|ResponseBodyReader)(?![A-Za-z0-9_])/', $token[1], $matches) > 0) {
+                foreach ($matches[1] as $name) {
+                    $names[$name] = ($names[$name] ?? 0) + 1;
+                }
+            }
+        }
+        ksort($names);
+
+        return $names;
+    }
+
+    /**
+     * The string literals `'execute'` / `'send'` (any case) of a PHP source.
+     */
+    private function methodNameStrings(string $source): int
+    {
+        $count = 0;
+        foreach (token_get_all($source) as $token) {
+            if (is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING && preg_match('/^([\'"])(?:execute|send)\1$/i', $token[1]) === 1) {
                 ++$count;
             }
         }

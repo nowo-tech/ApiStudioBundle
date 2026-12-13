@@ -83,7 +83,7 @@ final class XmlXPathTest extends TestCase
     public function testWideNodeSetsStop(): void
     {
         $this->expectException(LengthException::class);
-        XmlXPath::evaluate(XmlXPath::load('<r>' . str_repeat('<i/>', XmlXPath::MAX_NODES + 1) . '</r>'), '//i');
+        XmlXPath::evaluate(XmlXPath::load('<r>' . str_repeat('<i/>', XmlXPath::MAX_NODES + 1) . '</r>'), '//i', false, null, 20_000);
     }
 
     public function testADoctypeTheByteCheckCannotSeeIsRefusedAfterParsing(): void
@@ -117,13 +117,32 @@ final class XmlXPathTest extends TestCase
         yield 'count of a child' => ['//a[count(b) > 1]', false];
         yield 'parent axis' => ['//a[../b]', false];
         yield 'literal looks like syntax' => ["//a[@x = '//b[c[d[e]]]' and @y = \"following::z\"]", false];
+        yield 'following-sibling in a predicate' => ['//a[following-sibling::b]', false];
+        yield 'count of the preceding siblings' => ['//a[count(preceding-sibling::a) > 1]', false];
+        yield 'descendant in a predicate' => ['//a[.//b]', false];
+        yield 'relative descendant in a predicate' => ['//a[b//c = 1]', false];
+        yield 'descendant axis in a predicate' => ['//a[descendant::b]', false];
+        yield 'one wide step per predicate list' => ["//a[. = ../a]['x']", false];
+        yield 'union outside predicates' => ['//a | //b', false];
+        yield 'parent steps outside predicates' => ['//a/../b/../c', false];
         yield 'following axis' => ['//a/following::b', true];
-        yield 'preceding-sibling axis' => ['//a/preceding-sibling :: b', true];
+        yield 'preceding axis in a predicate' => ['//a[preceding::b]', true];
+        yield 'following-sibling outside a predicate' => ['//a/following-sibling::b', true];
+        yield 'preceding-sibling outside a predicate' => ['//a/preceding-sibling :: b', true];
+        yield 'sibling step of a predicate path' => ['//a[b]/following-sibling::c', true];
         yield 'three nested predicates' => ['//a[b[c[d]]]', true];
-        yield 'descendant in a predicate' => ['//a[.//b]', true];
-        yield 'descendant axis in a predicate' => ['//a[descendant::b]', true];
         yield 'ancestor-or-self in a predicate' => ['//a[ancestor-or-self::b]', true];
+        yield 'union in a predicate' => ['/r/a[../a | ../a]', true];
+        yield 'union in a count' => ['//a[count(b | c) > 1]', true];
+        yield 'parent and its children in a nested predicate' => ['/r/a[../a[. = ../a]]', true];
+        yield 'wide step under a nested predicate' => ['//a[b[. = ../b]]', true];
+        yield 'nested predicate under a wide step' => ['//a[following-sibling::a[b]]', true];
+        yield 'two sibling axes' => ['//a[following-sibling::a[. = preceding-sibling::a]]', true];
+        yield 'two wide steps in one predicate' => ['//a[. = ../a and .//b]', true];
+        yield 'two wide steps in two predicates' => ['//a[../b][.//c]', true];
+        yield 'parent axis by name twice' => ['//a[parent::r/parent::*]', true];
         yield 'absolute path in a predicate' => ['//a[/r/b = .]', true];
+        yield 'absolute descendant in a predicate' => ['//a[//b]', true];
         yield 'absolute path after an operator' => ['//a[@x = /r/b]', true];
         yield 'absolute path in a function' => ['//a[count(/r/b) > 1]', true];
         yield 'absolute path after and' => ['//a[@x and /r/b]', true];
@@ -133,7 +152,7 @@ final class XmlXPathTest extends TestCase
     #[DataProvider('costs')]
     public function testCostlyExpressionsAreRefused(string $expression, bool $tooComplex): void
     {
-        // Audit ZIC-1: XPath runs in one native call; quadratic expressions never start.
+        // Audits ZIC-1 / ZIH-1: XPath runs in one native call; what is allowed stays at most quadratic in a capped document.
         self::assertSame($tooComplex, XmlXPath::isTooComplex($expression));
         if ($tooComplex) {
             self::assertFalse(XmlXPath::isValid($expression));
@@ -144,6 +163,49 @@ final class XmlXPathTest extends TestCase
                 self::assertSame('too_complex', $e->getMessage());
             }
         }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function quadraticOnLargeDocuments(): iterable
+    {
+        yield 'parent in a predicate' => ['/r/a[. = ../a]'];
+        yield 'sibling comparison' => ['//a[following-sibling::a = .]'];
+        yield 'count of the siblings' => ['//a[count(preceding-sibling::a) > 1]'];
+        yield 'union outside predicates' => ['//a | //a | //a'];
+    }
+
+    /**
+     * Audit ZIH-1: `/r/a[. = ../a]` ran 50 s on 32,000 nodes. Above the node cap nothing is evaluated; at the cap
+     * the allowed quadratic expressions answer in well under a second (the bound asserted leaves room for slow CI).
+     */
+    #[DataProvider('quadraticOnLargeDocuments')]
+    public function testAllowedExpressionsAnswerFastOnLargeDocuments(string $expression): void
+    {
+        self::assertFalse(XmlXPath::isTooComplex($expression));
+        $large = XmlXPath::load('<r>' . str_repeat('<a>1</a>', 16_000) . '</r>');
+        $start = hrtime(true);
+        try {
+            XmlXPath::evaluate($large, $expression);
+            self::fail('above the cap');
+        } catch (InvalidArgumentException $e) {
+            self::assertSame('too_large', $e->getMessage());
+        }
+        self::assertLessThan(1.0, (hrtime(true) - $start) / 1e9);
+
+        // At the cap (2,500 elements + 2,500 text nodes + the root).
+        $capped = XmlXPath::load('<r>' . str_repeat('<a>1</a>', 2_499) . '</r>');
+        $start  = hrtime(true);
+        try {
+            XmlXPath::evaluate($capped, $expression);
+        } catch (LengthException) {
+            // More than MAX_NODES selected: answered all the same.
+        }
+        self::assertLessThan(3.0, (hrtime(true) - $start) / 1e9);
+
+        // No cap (null): the caller's choice.
+        self::assertSame(['1'], XmlXPath::evaluate($large, '/r/a[1]', false, null, null));
     }
 
     public function testTheDeadlineIsCheckedBeforeTheExpressionRuns(): void

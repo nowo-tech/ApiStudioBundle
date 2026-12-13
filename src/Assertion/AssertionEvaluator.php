@@ -44,8 +44,9 @@ use const JSON_UNESCAPED_UNICODE;
  * `invalid_pattern`, `not_number`, `schema_invalid`, `schema_ref`, `schema_unsupported`, `schema_mismatch`,
  * `schema_too_complex`, `too_complex`).
  *
- * Bodies above {@see self::MAX_PARSE_BYTES} are not parsed (`too_large`). One call has a wall-clock budget of
- * `runner.assertion_time_limit_ms` (1.27.1, audit ZIC-1, {@see EvaluationDeadline}): checked before each assertion
+ * Bodies above {@see self::MAX_PARSE_BYTES} are not parsed (`too_large`), XPath is not evaluated on a document of more
+ * than `runner.assertion_max_xml_nodes` nodes (`too_large`, 1.28.0). One call has a wall-clock budget of
+ * `runner.assertion_time_limit_ms` (1.28.0, audit ZIC-1, {@see EvaluationDeadline}): checked before each assertion
  * and inside the JSON Schema, JSONPath and XPath loops; past it the assertion in progress and the ones left answer
  * `too_complex` (`schema_too_complex` for a JSON Schema). Stateless (worker-safe): the parsed body and the deadline
  * are held for one call only.
@@ -62,8 +63,10 @@ final readonly class AssertionEvaluator
 
     public function __construct(
         private HistorySanitizer $sanitizer = new HistorySanitizer(),
-        /** Wall-clock budget of one {@see self::evaluate()} call in milliseconds (1.27.1); 0 = none. */
+        /** Wall-clock budget of one {@see self::evaluate()} call in milliseconds (1.28.0); 0 = none. */
         private int $timeLimitMs = self::DEFAULT_TIME_LIMIT_MS,
+        /** Largest XML document an XPath assertion is evaluated on, in nodes (1.28.0, audit ZIH-1). */
+        private int $maxXmlNodes = XmlXPath::DEFAULT_MAX_DOCUMENT_NODES,
     ) {
     }
 
@@ -196,13 +199,15 @@ final readonly class AssertionEvaluator
             return [false, null, $document->code, null];
         }
         try {
-            $values = XmlXPath::evaluate($document, $target, false, $deadline);
+            $values = XmlXPath::evaluate($document, $target, false, $deadline, $this->maxXmlNodes);
         } catch (EvaluationTooComplexException) {
             return [false, null, 'too_complex', null];
         } catch (LengthException) {
             return [false, null, 'too_many_nodes', null];
         } catch (InvalidArgumentException $e) {
-            return [false, null, $e->getMessage() === 'too_complex' ? 'too_complex' : 'invalid_expression', null];
+            $code = $e->getMessage();
+
+            return [false, null, $code === 'too_complex' || $code === 'too_large' ? $code : 'invalid_expression', null];
         }
 
         return self::values($operator, $values, $expected, 'no_match');

@@ -66,10 +66,10 @@ use function usort;
  * 6. the endpoint's assertions on the masked answer; the result row (masked excerpts only).
  *
  * Scripts are not run (pre / post request scripts need the browser or the server runner). Bounded by
- * `runner.max_requests_per_run` and `runner.max_iterations` before anything is written; since 1.27.1 (audit ZIC-3),
+ * `runner.max_requests_per_run` and `runner.max_iterations` before anything is written; since 1.28.0 (audit ZIC-3),
  * optionally, by `runner.max_concurrent_runs` (running runs of the actor in the workspace, counted under the workspace
  * row lock with the insert of the new run) and `runner.max_run_seconds` (checked before each request: past it the run
- * stops and finishes `failed` with the code {@see self::CODE_TIME_LIMIT}). An exception inside the run (1.27.1, audit
+ * stops and finishes `failed` with the code {@see self::CODE_TIME_LIMIT}). An exception inside the run (1.28.0, audit
  * ZIC-4) finishes it `failed` with the code {@see self::CODE_ABORTED} while the entity manager is open, dispatches the
  * completed event and is rethrown. {@see ApiRunCompletedEvent} once the run row holds its final state.
  *
@@ -106,9 +106,9 @@ final readonly class CollectionRunner
         private bool $enabled = false,
         private int $maxRequests = 200,
         private int $maxIterations = 10,
-        /** 1.27.1: most running runs per actor and workspace; null = no limit. */
+        /** 1.28.0: most running runs per actor and workspace; null = no limit. */
         private ?int $maxConcurrentRuns = null,
-        /** 1.27.1: wall-clock seconds of one run; null = no limit. */
+        /** 1.28.0: wall-clock seconds of one run; null = no limit. */
         private ?int $maxRunSeconds = null,
     ) {
     }
@@ -334,14 +334,42 @@ final readonly class CollectionRunner
     {
         $this->logger?->error('Api Studio collection run aborted by an exception.', ['bundle' => 'api_studio', 'run_id' => $run->getId(), 'exception' => $cause::class]);
         try {
+            $run->finish(RunStatus::Failed, $counts['requests'], $counts['passed'], $counts['failed'], $counts['assertions_passed'], $counts['assertions_failed'], self::CODE_ABORTED);
             if ($this->entityManager->isOpen()) {
-                $run->finish(RunStatus::Failed, $counts['requests'], $counts['passed'], $counts['failed'], $counts['assertions_passed'], $counts['assertions_failed'], self::CODE_ABORTED);
                 $this->entityManager->flush();
+            } else {
+                $this->finishClosed($run);
             }
             $this->completed($run, $plan, RunStatus::Failed, $counts);
         } catch (Throwable $secondary) {
             $this->logger?->error('Api Studio collection run: the aborted run could not be finished.', ['bundle' => 'api_studio', 'run_id' => $run->getId(), 'exception' => $secondary::class]);
         }
+    }
+
+    /**
+     * 1.28.0 (audit ZIH-5): the exception closed the entity manager (a failed flush), the row is finished through the
+     * connection instead, only while it is still running (no other process finished it). Inside a host transaction
+     * that rolls back, the update rolls back with it: the row then stays running and stops counting against
+     * `runner.max_concurrent_runs` after the stale window.
+     */
+    private function finishClosed(ApiRun $run): void
+    {
+        $metadata = $this->entityManager->getClassMetadata(ApiRun::class);
+        $values   = [];
+        $types    = [];
+        foreach (['status' => $run->getStatus()->value, 'requestCount' => $run->getRequestCount(), 'passedCount' => $run->getPassedCount(), 'failedCount' => $run->getFailedCount(), 'assertionsPassed' => $run->getAssertionsPassed(), 'assertionsFailed' => $run->getAssertionsFailed(), 'deniedCode' => $run->getDeniedCode(), 'finishedAt' => $run->getFinishedAt()] as $field => $value) {
+            $column          = $metadata->getColumnName($field);
+            $values[$column] = $value;
+            $types[$column]  = $metadata->getTypeOfField($field) ?? 'string';
+        }
+        $types[$metadata->getColumnName('id')] = $metadata->getTypeOfField('id') ?? 'integer';
+
+        $this->entityManager->getConnection()->update(
+            $metadata->getTableName(),
+            $values,
+            [$metadata->getColumnName('id') => $run->getId(), $metadata->getColumnName('status') => RunStatus::Running->value],
+            $types,
+        );
     }
 
     /**

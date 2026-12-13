@@ -372,7 +372,7 @@ final class ApiStudioExtension extends Extension implements PrependExtensionInte
      * 1.27.0 test cases and collection runs (spec 004): the parameters of the runner and the mapping switch of its
      * tables ({@see TablePrefixSubscriber}). The pages, the command and the purge answer 404 / refuse when it is off.
      *
-     * @param array{enabled: bool, max_requests_per_run: int, max_iterations: int, max_assertions_per_endpoint: int, retention_days: int, max_concurrent_runs: int|null, max_run_seconds: int|null, assertion_time_limit_ms: int} $runner
+     * @param array{enabled: bool, max_requests_per_run: int, max_iterations: int, max_assertions_per_endpoint: int, retention_days: int, max_concurrent_runs: int|null, max_run_seconds: int|null, assertion_time_limit_ms: int, assertion_max_xml_nodes: int} $runner
      */
     private function registerRunner(ContainerBuilder $container, array $runner): void
     {
@@ -384,6 +384,7 @@ final class ApiStudioExtension extends Extension implements PrependExtensionInte
         $container->setParameter(Configuration::ALIAS . '.runner.max_concurrent_runs', $runner['max_concurrent_runs']);
         $container->setParameter(Configuration::ALIAS . '.runner.max_run_seconds', $runner['max_run_seconds']);
         $container->setParameter(Configuration::ALIAS . '.runner.assertion_time_limit_ms', $runner['assertion_time_limit_ms']);
+        $container->setParameter(Configuration::ALIAS . '.runner.assertion_max_xml_nodes', $runner['assertion_max_xml_nodes']);
         $container->getDefinition(TablePrefixSubscriber::class)->setArgument('$runner', $runner['enabled']);
     }
 

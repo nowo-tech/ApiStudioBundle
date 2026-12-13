@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
 use function usleep;
 
 /**
- * 1.27.1 (audit ZIC-1): the wall-clock budget of one assertion evaluation.
+ * 1.28.0 (audit ZIC-1): the wall-clock budget of one assertion evaluation.
  */
 final class EvaluationDeadlineTest extends TestCase
 {

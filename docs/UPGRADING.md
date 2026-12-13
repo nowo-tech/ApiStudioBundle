@@ -4,7 +4,7 @@
 
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020)
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020-1)
-- [To 1.27.1](#to-1271)
+- [To 1.28.0](#to-1280)
 - [To 1.27.0](#to-1270)
 - [To 1.26.0](#to-1260)
 - [To 1.25.0](#to-1250)
@@ -102,9 +102,10 @@ No breaking changes. **No application upgrade steps.**
 composer update nowo-tech/api-studio-bundle
 ```
 
-## To 1.27.1
+## To 1.28.0
 
-From **1.27.0**: a patch release (fold of audit ZIC), no schema change, no breaking change of the PHP API.
+From **1.27.0**: a minor release (folds of audits ZIC and ZIH), no schema change, no API break; the behaviour changes
+are listed below.
 
 ```bash
 composer update nowo-tech/api-studio-bundle
@@ -121,14 +122,22 @@ nowo_api_studio:
         max_concurrent_runs: 2      # null (default) = no limit
         max_run_seconds: 25         # null (default) = no limit
         assertion_time_limit_ms: 2000
+        assertion_max_xml_nodes: 5000  # largest XML document an XPath assertion is evaluated on
 ```
 
-**Assertions that may now answer differently (security bounds, audit ZIC-1).** Check your saved XPath assertions:
+**Assertions that may now answer differently (security bounds, audits ZIC-1 and ZIH-1/2).** Check your saved XPath
+assertions:
 
-- XPath expressions using the `following` / `preceding` (or `-sibling`) axes, predicates nested deeper than 2, or `//`,
-  the `descendant` / `ancestor` axes or an absolute path inside a predicate are refused when saved and answer
-  `too_complex` when evaluated (rewrite them with child paths, e.g. `//item[@id='3']/name`, or `count(//item)` outside
-  a predicate);
+- an XPath assertion on an XML response of more than `runner.assertion_max_xml_nodes` nodes (default 5000: elements,
+  text nodes, comments and attributes) answers `too_large`; raise the cap if your responses are larger (the cost of a
+  quadratic expression grows with its square);
+- refused when saved, and answering `too_complex` when evaluated: the `following` / `preceding` axes anywhere; the
+  `following-sibling` / `preceding-sibling` axes outside a predicate (`//a[following-sibling::b]` is fine,
+  `//a/following-sibling::b` is not); predicates nested deeper than 2; inside a predicate the union `|`, the
+  `ancestor` axes or an absolute path (`//a[/r/b = .]`, `//a[//b]`); more than one of `..`, `parent::`, the sibling
+  axes, `//` or `descendant::` inside the predicates of one expression (`//a[../b][.//c]`), or any of them together
+  with a nested predicate (`//a[b[. = ../b]]`). Rewrite them with child paths (`//item[@id='3']/name`), split them
+  into several assertions, or move the wide part outside the predicate (`count(//item)`);
 - the assertions of one response stop after `runner.assertion_time_limit_ms` (default 2000 ms; `0` turns the deadline
   off, the step and node limits stay);
 - a JSON Schema over an object with very many members, `patternProperties` or a long `enum` may now stop at
@@ -136,8 +145,14 @@ nowo_api_studio:
 
 **Runs interrupted by an exception** are now finished `failed` with the code `aborted` and dispatch
 `ApiRunCompletedEvent` (status `failed`) before the exception is rethrown: a listener that counted completed runs also
-sees these. A pm.sendRequest refused by the run check carries `code` in the server runner's reply (custom sidecars may
-read it).
+sees these. When the exception closed the entity manager the row is finished through the connection, only while it is
+still `running`. A pm.sendRequest refused by the run check carries `code` in the server runner's reply (custom sidecars
+may read it).
+
+**`denied_code` of a failed run.** The run report (`RunReport::toArray()`, `report.json`) and `ApiRun::getDeniedCode()`
+keep the key `denied_code`; besides the refusal reason of a `denied` run it now carries `time_limit` or `aborted` for a
+`failed` run that stopped early (null for a run that ran to the end). A consumer that read a non-null `denied_code` as
+"denied" must check `status` too. `ApiRunCompletedEvent` is unchanged (read the run by `runId` for the code).
 
 ## To 1.27.0
 

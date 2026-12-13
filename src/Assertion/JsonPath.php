@@ -26,7 +26,7 @@ use function substr;
  *
  * No filters, slices, unions or script expressions (nothing is evaluated). Limits: expressions of at most
  * {@see self::MAX_LENGTH} characters, at most {@see self::MAX_NODES} nodes visited per evaluation (a recursive descent
- * over a huge document stops with {@see LengthException}), and the caller's {@see EvaluationDeadline} (1.27.1, checked per
+ * over a huge document stops with {@see LengthException}), and the caller's {@see EvaluationDeadline} (1.28.0, checked per
  * segment and per descended container). Stateless.
  */
 final class JsonPath
