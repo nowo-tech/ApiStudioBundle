@@ -21,6 +21,7 @@ use function libxml_clear_errors;
 use function libxml_get_errors;
 use function libxml_use_internal_errors;
 use function preg_match;
+use function preg_replace;
 use function strlen;
 
 use const LIBXML_NONET;
@@ -28,21 +29,31 @@ use const LIBXML_NONET;
 /**
  * XPath 1.0 over an XML / SOAP response (1.27.0, spec 004 FR-TEST-002), XXE-safe:
  *
- * - a document with a DOCTYPE is refused before parsing (no DTD, no entity of any kind is ever loaded or expanded);
+ * - a document with a DOCTYPE is refused before parsing (no DTD, no entity of any kind is ever loaded or expanded),
+ *   and again after parsing whatever its encoding (UTF-16 / UTF-32 bodies hide the bytes from the first check: 1.27.1,
+ *   audit ZIC-5);
  * - parsed with `LIBXML_NONET` and without `LIBXML_NOENT` / `LIBXML_DTDLOAD` / `LIBXML_PARSEHUGE` (libxml's own depth
  *   and size limits stay on);
  * - no PHP function is registered on the XPath object (no `php:function`);
  * - the namespaces declared on the root element are registered under their prefixes (`soap:Envelope`), anything else
  *   is reached with `local-name()`.
  *
- * Expressions of at most {@see self::MAX_LENGTH} characters; at most {@see self::MAX_NODES} nodes are read. Needs
- * ext-dom. Stateless.
+ * Expressions of at most {@see self::MAX_LENGTH} characters; at most {@see self::MAX_NODES} nodes are read. XPath runs
+ * in one native call that cannot be interrupted, so since 1.27.1 (audit ZIC-1) the expressions whose cost grows with
+ * the square of the document are refused before they run ({@see self::isTooComplex()}, `too_complex`): the
+ * `following` / `preceding` (and `-sibling`) axes anywhere; predicates nested deeper than
+ * {@see self::MAX_PREDICATE_DEPTH}; inside a predicate `//`, the `descendant` / `ancestor` (and `-or-self`) axes and
+ * absolute paths. A caller's {@see EvaluationDeadline} is checked before the expression runs and while its nodes are
+ * read. Needs ext-dom. Stateless.
  */
 final class XmlXPath
 {
     public const MAX_LENGTH = 512;
 
     public const MAX_NODES = 10_000;
+
+    /** Deepest predicate nesting (`a[b[c]]` = 2). */
+    public const MAX_PREDICATE_DEPTH = 2;
 
     public static function isAvailable(): bool
     {
@@ -68,6 +79,37 @@ final class XmlXPath
     }
 
     /**
+     * Whether `$expression` is refused for its cost (see the class description): the save form says so, an
+     * evaluation answers `too_complex` without running it.
+     */
+    public static function isTooComplex(string $expression): bool
+    {
+        // String literals are data, never syntax.
+        $code = (string) preg_replace('/"[^"]*"|\'[^\']*\'/', '""', $expression);
+        if (preg_match('/\b(?:following|preceding)(?:-sibling)?\s*::/', $code) === 1) {
+            return true;
+        }
+
+        // What is inside predicates, each predicate opened by its `[` (outside text becomes a line break).
+        $inside = '';
+        $depth  = 0;
+        for ($i = 0, $length = strlen($code); $i < $length; ++$i) {
+            $char = $code[$i];
+            if ($char === '[') {
+                if (++$depth > self::MAX_PREDICATE_DEPTH) {
+                    return true;
+                }
+            } elseif ($char === ']') {
+                $depth = $depth > 0 ? $depth - 1 : 0;
+                $char  = "\n";
+            }
+            $inside .= $depth > 0 ? $char : "\n";
+        }
+
+        return preg_match('~//|\b(?:ancestor|descendant)(?:-or-self)?\s*::|(?:[\[(,|=<>+]|\s-|\s(?:and|or|div|mod))\s*/~', $inside) === 1;
+    }
+
+    /**
      * Parses `$xml` (XXE-safe).
      *
      * @throws InvalidArgumentException when it is not well-formed XML or carries a DOCTYPE
@@ -89,6 +131,11 @@ final class XmlXPath
         if (!$loaded || !$document->documentElement instanceof DOMElement) {
             throw new InvalidArgumentException('not_xml');
         }
+        // 1.27.1 (audit ZIC-5): a DOCTYPE the byte check could not see (UTF-16 / UTF-32 body). Nothing was loaded or
+        // expanded (no LIBXML_NOENT / LIBXML_DTDLOAD), the document is refused all the same.
+        if ($document->doctype !== null) {
+            throw new InvalidArgumentException('dtd_refused');
+        }
 
         return $document;
     }
@@ -97,16 +144,23 @@ final class XmlXPath
      * The string values `$expression` selects (a node set: each node's text; a number, string or boolean result: that
      * value as text).
      *
-     * @throws InvalidArgumentException when the expression does not compile
-     * @throws LengthException when it selects more than {@see self::MAX_NODES} nodes
+     * @throws InvalidArgumentException when the expression does not compile (`invalid_expression`) or is refused for
+     *                                  its cost (`too_complex`)
+     * @throws LengthException when it selects more than {@see self::MAX_NODES} nodes, or past `$deadline`
+     *                         ({@see EvaluationTooComplexException})
      *
      * @return list<string>
      */
-    public static function evaluate(DOMDocument $document, string $expression, bool $anyPrefix = false): array
+    public static function evaluate(DOMDocument $document, string $expression, bool $anyPrefix = false, ?EvaluationDeadline $deadline = null): array
     {
         if ($expression === '' || strlen($expression) > self::MAX_LENGTH) {
             throw new InvalidArgumentException('invalid_expression');
         }
+        if (self::isTooComplex($expression)) {
+            throw new InvalidArgumentException('too_complex');
+        }
+        $deadline ??= EvaluationDeadline::none();
+        $deadline->check();
 
         $xpath = new DOMXPath($document);
         $root  = $document->documentElement;
@@ -150,6 +204,7 @@ final class XmlXPath
             }
             $values = [];
             foreach ($result as $node) {
+                $deadline->check();
                 if ($node instanceof DOMNode) {
                     $values[] = (string) $node->textContent;
                 }

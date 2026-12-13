@@ -42,7 +42,7 @@ final class AssertionDefinition
         $targetError = match ($type) {
             AssertionType::Header   => preg_match('/^[!#$%&\'*+.^_`|~0-9A-Za-z-]+$/', $target) === 1 ? null : 'assertion.error.header',
             AssertionType::JsonPath => self::jsonPathError($target),
-            AssertionType::XPath    => XmlXPath::isValid($target) ? null : 'assertion.error.xpath',
+            AssertionType::XPath    => XmlXPath::isValid($target) ? null : (XmlXPath::isTooComplex($target) ? 'assertion.error.xpath_complex' : 'assertion.error.xpath'),
             default                 => null,
         };
         if ($targetError !== null) {

@@ -181,7 +181,8 @@ final class ProcessScriptRunnerTest extends TestCase
 
         $result = $runner->run(new ScriptRunRequest($base->scripts, $base->variables, $base->body, $base->headers, $base->queryParams, globals: $base->globals, collectionVariables: $base->collectionVariables, runTests: true, limits: $base->limits, target: $target));
 
-        self::assertSame(['code 201', 'error pm.sendRequest: The request was not sent: a limit of the account was reached.', 'error pm.sendRequest: request budget exhausted.'], $result->logs);
+        // 1.27.1 (audit ZIC-9): the denied reply carries the run check's reason code, as the target-missing one does.
+        self::assertSame(['code 201', 'error pm.sendRequest: The request was not sent: a limit of the account was reached. [runs_exhausted]', 'error pm.sendRequest: request budget exhausted.'], $result->logs);
         self::assertSame(1, $sent->count);
         self::assertSame(2, $checks->count());
         $first = $checks->runCheck(0);
@@ -190,7 +191,7 @@ final class ProcessScriptRunnerTest extends TestCase
         self::assertSame(0, $notices(), 'a run with a target logs nothing');
 
         // 1.27.0 (Beacon Q-AS-1, fail closed): a listener is wired, so a run without a target is refused, not sent.
-        $refused    = 'error pm.sendRequest: The request was not sent: a limit of the account was reached.';
+        $refused    = 'error pm.sendRequest: The request was not sent: a limit of the account was reached. [' . ProcessScriptRunner::REASON_TARGET_MISSING . ']';
         $untargeted = $runner->run($base);
         self::assertSame([$refused, $refused, $refused], $untargeted->logs);
         self::assertSame(1, $sent->count, 'nothing of the run without a target was sent');

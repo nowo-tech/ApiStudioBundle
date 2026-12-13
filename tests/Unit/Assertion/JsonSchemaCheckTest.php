@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Nowo\ApiStudioBundle\Tests\Unit\Assertion;
 
+use Nowo\ApiStudioBundle\Assertion\EvaluationDeadline;
 use Nowo\ApiStudioBundle\Assertion\JsonSchemaCheck;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function array_fill;
 use function json_encode;
 use function str_repeat;
+use function usleep;
 
 final class JsonSchemaCheckTest extends TestCase
 {
@@ -150,5 +153,36 @@ final class JsonSchemaCheckTest extends TestCase
 
         $deep = str_repeat('{"anyOf":[{"not":', 30) . '{}' . str_repeat('}]}', 30);
         self::assertNull(JsonSchemaCheck::schemaError($deep));
+    }
+
+    public function testMembersPatternTestsAndEnumCandidatesCountAsSteps(): void
+    {
+        // Audit ZIC-1: 20,000 members x 5 patternProperties tests each = 120,000 steps, past the cap.
+        $members = [];
+        for ($i = 0; $i < 20_000; ++$i) {
+            $members['k' . $i] = 1;
+        }
+        $body   = (string) json_encode($members);
+        $schema = '{"patternProperties":{"^a":{},"^b":{},"^c":{},"^d":{},"^e":{}}}';
+        self::assertSame(['schema_too_complex', null], JsonSchemaCheck::validate($schema, $body));
+        self::assertNull(JsonSchemaCheck::validate('{"patternProperties":{"^k":{"type":"integer"}}}', '{"k1":1,"k2":2}'));
+
+        // Each enum candidate is a step: 20 items matching the last of 6,000 candidates = 120,000 steps.
+        $enum = [];
+        for ($i = 1; $i <= 6_000; ++$i) {
+            $enum[] = $i;
+        }
+        self::assertSame(['schema_too_complex', null], JsonSchemaCheck::validate((string) json_encode(['items' => ['enum' => $enum]]), (string) json_encode(array_fill(0, 20, 6_000))));
+        self::assertNull(JsonSchemaCheck::validate('{"enum":[{"b":2,"a":1},3]}', '{"a":1,"b":2}'));
+        self::assertSame(['schema_mismatch', '/: enum'], JsonSchemaCheck::validate('{"enum":[1,2]}', '3'));
+    }
+
+    public function testTheDeadlineStopsTheCheck(): void
+    {
+        self::assertNull(JsonSchemaCheck::validate('{"type":"object"}', '{}', EvaluationDeadline::in(60_000)));
+
+        $deadline = EvaluationDeadline::in(1);
+        usleep(3_000);
+        self::assertSame(['schema_too_complex', null], JsonSchemaCheck::validate('{"type":"object"}', '{}', $deadline));
     }
 }

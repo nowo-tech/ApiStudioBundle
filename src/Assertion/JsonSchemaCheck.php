@@ -51,7 +51,9 @@ use const JSON_THROW_ON_ERROR;
  *
  * Limits: schemas of at most {@see self::MAX_SCHEMA_BYTES}, documents and schemas parsed to a depth of
  * {@see self::MAX_DEPTH}, `$ref` chains of at most {@see self::MAX_REF_DEPTH}, at most {@see self::MAX_STEPS} schema
- * checks per evaluation (`schema_too_complex` beyond). Patterns go through {@see Pattern}. Stateless.
+ * checks per evaluation (`schema_too_complex` beyond; every object member, `patternProperties` test, `enum` candidate and
+ * `uniqueItems` comparison counts as one since 1.27.1) and the caller's {@see EvaluationDeadline}. Patterns go through
+ * {@see Pattern}. Stateless.
  */
 final class JsonSchemaCheck
 {
@@ -108,8 +110,9 @@ final class JsonSchemaCheck
      *
      * @return array{0: string, 1: string|null}|null
      */
-    public static function validate(string $schema, string $body): ?array
+    public static function validate(string $schema, string $body, ?EvaluationDeadline $deadline = null): ?array
     {
+        $deadline ??= EvaluationDeadline::none();
         $error = self::schemaError($schema);
         if ($error !== null) {
             return [$error, null];
@@ -124,7 +127,7 @@ final class JsonSchemaCheck
         $root  = json_decode($schema, true, self::MAX_DEPTH, JSON_THROW_ON_ERROR);
         $steps = 0;
         try {
-            $failure = self::validateValue($data, $root, $root, '', $steps, 0);
+            $failure = self::validateValue($data, $root, $root, '', $steps, 0, $deadline);
         } catch (LengthException) {
             return ['schema_too_complex', null];
         }
@@ -278,13 +281,14 @@ final class JsonSchemaCheck
     /**
      * The first failure of `$data` against `$schema` (`<pointer>: <keyword>`), null when it is valid.
      *
-     * @throws LengthException past {@see self::MAX_STEPS} checks or {@see self::MAX_REF_DEPTH} nested `$ref`s
+     * @throws LengthException past {@see self::MAX_STEPS} checks, {@see self::MAX_REF_DEPTH} nested `$ref`s or the deadline
      */
-    private static function validateValue(mixed $data, mixed $schema, mixed $root, string $pointer, int &$steps, int $refDepth): ?string
+    private static function validateValue(mixed $data, mixed $schema, mixed $root, string $pointer, int &$steps, int $refDepth, EvaluationDeadline $deadline): ?string
     {
-        if (++$steps > self::MAX_STEPS || $refDepth > self::MAX_REF_DEPTH) {
+        if ($refDepth > self::MAX_REF_DEPTH) {
             throw new LengthException('schema_too_complex');
         }
+        self::step($steps, $deadline);
         if ($schema === true || $schema === []) {
             return null;
         }
@@ -293,7 +297,7 @@ final class JsonSchemaCheck
         }
         /** @var array<string, mixed> $schema */
         if (isset($schema['$ref'])) {
-            $failure = self::validateValue($data, self::resolve($root, (string) $schema['$ref']), $root, $pointer, $steps, $refDepth + 1);
+            $failure = self::validateValue($data, self::resolve($root, (string) $schema['$ref']), $root, $pointer, $steps, $refDepth + 1, $deadline);
             if ($failure !== null) {
                 return $failure;
             }
@@ -302,7 +306,7 @@ final class JsonSchemaCheck
         if (array_key_exists('type', $schema) && !self::matchesType($data, $schema['type'])) {
             return self::fail($pointer, 'type');
         }
-        if (array_key_exists('enum', $schema) && is_array($schema['enum']) && !self::inEnum($data, $schema['enum'])) {
+        if (array_key_exists('enum', $schema) && is_array($schema['enum']) && !self::inEnum($data, $schema['enum'], $steps, $deadline)) {
             return self::fail($pointer, 'enum');
         }
         if (array_key_exists('const', $schema) && !self::equal($data, $schema['const'])) {
@@ -312,15 +316,15 @@ final class JsonSchemaCheck
         $failure = match (true) {
             is_string($data)                 => self::validateString($data, $schema, $pointer),
             is_int($data) || is_float($data) => self::validateNumber($data, $schema, $pointer),
-            $data instanceof stdClass        => self::validateObject($data, $schema, $root, $pointer, $steps, $refDepth),
-            is_array($data)                  => self::validateArray(array_values($data), $schema, $root, $pointer, $steps, $refDepth),
+            $data instanceof stdClass        => self::validateObject($data, $schema, $root, $pointer, $steps, $refDepth, $deadline),
+            is_array($data)                  => self::validateArray(array_values($data), $schema, $root, $pointer, $steps, $refDepth, $deadline),
             default                          => null,
         };
         if ($failure !== null) {
             return $failure;
         }
 
-        return self::validateCombinators($data, $schema, $root, $pointer, $steps, $refDepth);
+        return self::validateCombinators($data, $schema, $root, $pointer, $steps, $refDepth, $deadline);
     }
 
     /**
@@ -366,7 +370,7 @@ final class JsonSchemaCheck
     /**
      * @param array<string, mixed> $schema
      */
-    private static function validateObject(stdClass $data, array $schema, mixed $root, string $pointer, int &$steps, int $refDepth): ?string
+    private static function validateObject(stdClass $data, array $schema, mixed $root, string $pointer, int &$steps, int $refDepth, EvaluationDeadline $deadline): ?string
     {
         $members = get_object_vars($data);
         if (isset($schema['minProperties']) && count($members) < $schema['minProperties']) {
@@ -393,32 +397,35 @@ final class JsonSchemaCheck
         $properties = is_array($schema['properties'] ?? null) ? $schema['properties'] : [];
         $patterns   = is_array($schema['patternProperties'] ?? null) ? $schema['patternProperties'] : [];
         foreach ($members as $name => $value) {
+            // 1.27.1 (audit ZIC-1): every member and every patternProperties test counts against the budget.
+            self::step($steps, $deadline);
             $name  = (string) $name;
             $path  = $pointer . '/' . self::escape($name);
             $known = false;
             if (array_key_exists($name, $properties)) {
                 $known   = true;
-                $failure = self::validateValue($value, $properties[$name], $root, $path, $steps, $refDepth);
+                $failure = self::validateValue($value, $properties[$name], $root, $path, $steps, $refDepth, $deadline);
                 if ($failure !== null) {
                     return $failure;
                 }
             }
             foreach ($patterns as $pattern => $patternSchema) {
+                self::step($steps, $deadline);
                 if (Pattern::matches((string) $pattern, $name) === true) {
                     $known   = true;
-                    $failure = self::validateValue($value, $patternSchema, $root, $path, $steps, $refDepth);
+                    $failure = self::validateValue($value, $patternSchema, $root, $path, $steps, $refDepth, $deadline);
                     if ($failure !== null) {
                         return $failure;
                     }
                 }
             }
             if (!$known && array_key_exists('additionalProperties', $schema)) {
-                $failure = self::validateValue($value, $schema['additionalProperties'], $root, $path, $steps, $refDepth);
+                $failure = self::validateValue($value, $schema['additionalProperties'], $root, $path, $steps, $refDepth, $deadline);
                 if ($failure !== null) {
                     return $failure;
                 }
             }
-            if (array_key_exists('propertyNames', $schema) && self::validateValue($name, $schema['propertyNames'], $root, $path, $steps, $refDepth) !== null) {
+            if (array_key_exists('propertyNames', $schema) && self::validateValue($name, $schema['propertyNames'], $root, $path, $steps, $refDepth, $deadline) !== null) {
                 return self::fail($path, 'propertyNames');
             }
         }
@@ -430,7 +437,7 @@ final class JsonSchemaCheck
      * @param list<mixed> $data
      * @param array<string, mixed> $schema
      */
-    private static function validateArray(array $data, array $schema, mixed $root, string $pointer, int &$steps, int $refDepth): ?string
+    private static function validateArray(array $data, array $schema, mixed $root, string $pointer, int &$steps, int $refDepth, EvaluationDeadline $deadline): ?string
     {
         if (isset($schema['minItems']) && count($data) < $schema['minItems']) {
             return self::fail($pointer, 'minItems');
@@ -441,9 +448,7 @@ final class JsonSchemaCheck
         if (($schema['uniqueItems'] ?? false) === true) {
             foreach ($data as $i => $item) {
                 for ($j = $i + 1, $n = count($data); $j < $n; ++$j) {
-                    if (++$steps > self::MAX_STEPS) {
-                        throw new LengthException('schema_too_complex');
-                    }
+                    self::step($steps, $deadline);
                     if (self::equal($item, $data[$j])) {
                         return self::fail($pointer, 'uniqueItems');
                     }
@@ -454,14 +459,14 @@ final class JsonSchemaCheck
         $prefix = is_array($schema['prefixItems'] ?? null) ? $schema['prefixItems'] : [];
         foreach ($data as $index => $item) {
             $itemSchema = $prefix[$index] ?? ($schema['items'] ?? true);
-            $failure    = self::validateValue($item, $itemSchema, $root, $pointer . '/' . $index, $steps, $refDepth);
+            $failure    = self::validateValue($item, $itemSchema, $root, $pointer . '/' . $index, $steps, $refDepth, $deadline);
             if ($failure !== null) {
                 return $failure;
             }
         }
         if (array_key_exists('contains', $schema)) {
             foreach ($data as $index => $item) {
-                if (self::validateValue($item, $schema['contains'], $root, $pointer . '/' . $index, $steps, $refDepth) === null) {
+                if (self::validateValue($item, $schema['contains'], $root, $pointer . '/' . $index, $steps, $refDepth, $deadline) === null) {
                     return null;
                 }
             }
@@ -475,10 +480,10 @@ final class JsonSchemaCheck
     /**
      * @param array<string, mixed> $schema
      */
-    private static function validateCombinators(mixed $data, array $schema, mixed $root, string $pointer, int &$steps, int $refDepth): ?string
+    private static function validateCombinators(mixed $data, array $schema, mixed $root, string $pointer, int &$steps, int $refDepth, EvaluationDeadline $deadline): ?string
     {
         foreach (is_array($schema['allOf'] ?? null) ? $schema['allOf'] : [] as $sub) {
-            $failure = self::validateValue($data, $sub, $root, $pointer, $steps, $refDepth);
+            $failure = self::validateValue($data, $sub, $root, $pointer, $steps, $refDepth, $deadline);
             if ($failure !== null) {
                 return $failure;
             }
@@ -486,7 +491,7 @@ final class JsonSchemaCheck
         if (is_array($schema['anyOf'] ?? null)) {
             $any = false;
             foreach ($schema['anyOf'] as $sub) {
-                if (self::validateValue($data, $sub, $root, $pointer, $steps, $refDepth) === null) {
+                if (self::validateValue($data, $sub, $root, $pointer, $steps, $refDepth, $deadline) === null) {
                     $any = true;
 
                     break;
@@ -499,7 +504,7 @@ final class JsonSchemaCheck
         if (is_array($schema['oneOf'] ?? null)) {
             $matches = 0;
             foreach ($schema['oneOf'] as $sub) {
-                if (self::validateValue($data, $sub, $root, $pointer, $steps, $refDepth) === null) {
+                if (self::validateValue($data, $sub, $root, $pointer, $steps, $refDepth, $deadline) === null) {
                     ++$matches;
                 }
             }
@@ -507,13 +512,13 @@ final class JsonSchemaCheck
                 return self::fail($pointer, 'oneOf');
             }
         }
-        if (array_key_exists('not', $schema) && self::validateValue($data, $schema['not'], $root, $pointer, $steps, $refDepth) === null) {
+        if (array_key_exists('not', $schema) && self::validateValue($data, $schema['not'], $root, $pointer, $steps, $refDepth, $deadline) === null) {
             return self::fail($pointer, 'not');
         }
         if (array_key_exists('if', $schema)) {
-            $branch = self::validateValue($data, $schema['if'], $root, $pointer, $steps, $refDepth) === null ? 'then' : 'else';
+            $branch = self::validateValue($data, $schema['if'], $root, $pointer, $steps, $refDepth, $deadline) === null ? 'then' : 'else';
             if (array_key_exists($branch, $schema)) {
-                return self::validateValue($data, $schema[$branch], $root, $pointer, $steps, $refDepth);
+                return self::validateValue($data, $schema[$branch], $root, $pointer, $steps, $refDepth, $deadline);
             }
         }
 
@@ -545,15 +550,30 @@ final class JsonSchemaCheck
     /**
      * @param array<mixed> $enum
      */
-    private static function inEnum(mixed $data, array $enum): bool
+    private static function inEnum(mixed $data, array $enum, int &$steps, EvaluationDeadline $deadline): bool
     {
+        $normalised = self::normalise($data);
         foreach ($enum as $candidate) {
-            if (self::equal($data, $candidate)) {
+            self::step($steps, $deadline);
+            if ($normalised === self::normalise($candidate)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * One unit of work: past {@see self::MAX_STEPS} or the evaluation deadline the check stops (`schema_too_complex`).
+     *
+     * @throws LengthException
+     */
+    private static function step(int &$steps, EvaluationDeadline $deadline): void
+    {
+        if (++$steps > self::MAX_STEPS) {
+            throw new LengthException('schema_too_complex');
+        }
+        $deadline->check();
     }
 
     /**

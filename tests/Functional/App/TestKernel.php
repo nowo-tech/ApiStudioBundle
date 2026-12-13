@@ -111,6 +111,12 @@ final class TestKernel extends Kernel
             ]);
             $container->services()->set('http_client', MockHttpClient::class)->factory([RunnerHttpResponses::class, 'client'])->public();
         }
+        // Environment "runner_limits" (1.27.1, audit ZIC-3): one running run per actor and a 1-second run deadline.
+        if ($this->environment === 'runner_limits') {
+            $container->extension('nowo_api_studio', [
+                'runner' => ['max_concurrent_runs' => 1, 'max_run_seconds' => 1],
+            ]);
+        }
         if ($this->environment === 'runner_folders') {
             $container->extension('nowo_api_studio', [
                 // The smallest purge batch (10 rows): the run purge's batching is exercised with a few rows.

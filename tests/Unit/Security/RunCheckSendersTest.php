@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Nowo\ApiStudioBundle\Tests\Unit\Security;
 
-use Error;
 use Nowo\ApiStudioBundle\Controller\ApiExecuteController;
 use Nowo\ApiStudioBundle\Controller\ScriptSendRequestController;
 use Nowo\ApiStudioBundle\Runner\CollectionRunner;
@@ -16,32 +15,50 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use ReflectionClass;
+use ReflectionIntersectionType;
 use ReflectionNamedType;
+use ReflectionType;
+use ReflectionUnionType;
 use SplFileInfo;
 
 use function array_keys;
 use function array_slice;
-use function class_exists;
 use function file;
 use function file_get_contents;
+use function glob;
 use function implode;
+use function in_array;
+use function is_array;
 use function is_string;
 use function ksort;
 use function preg_match;
 use function preg_match_all;
+use function realpath;
 use function sprintf;
-use function str_replace;
 use function strlen;
 use function strpos;
 use function substr;
+use function token_get_all;
+use function trim;
 
 use const PREG_OFFSET_CAPTURE;
+use const T_COMMENT;
+use const T_DOC_COMMENT;
+use const T_INLINE_HTML;
+use const T_VARIABLE;
+use const T_WHITESPACE;
 
 /**
  * 1.27.0 (Beacon Q1): every code path that sends a request — a caller of {@see RequestExecutor::execute()} or of
  * {@see ScriptRequestSender::send()} — asks the host's run check ({@see ApiStudioLimitGuard})
  * earlier in the same method. A new sender fails here until it is listed below and asks the check before it sends.
- * Scanned from `src/` (source text, not a running kernel): a class that receives or builds an executor or a sender.
+ *
+ * 1.27.1 (audit ZIC-2): scanned from the PHP tokens of every file of `src/` (classes, traits, interfaces, enums,
+ * comments left out): any reference to either class — an import (aliased or not), `::class`, `new`, a parameter or
+ * property type (constructor, controller action, any method), a service-locator `get()` by class name or string, a
+ * service reference in the bundle's YAML config — outside the allow-lists fails. In each known sender, the property is
+ * read only in the checked method, only the constructor receives the class, and the file holds exactly one `execute()`
+ * / `send()` call; no other file reads a property of that name.
  */
 final class RunCheckSendersTest extends TestCase
 {
@@ -57,22 +74,82 @@ final class RunCheckSendersTest extends TestCase
         ScriptSendRequestController::class => ['sender', 'send'],
     ];
 
-    public function testEverySenderOfSrcIsKnown(): void
+    /** Files that only import a class for a docblock `{@see}` (exactly one code reference: the `use` line). */
+    private const DOC_ONLY = [
+        'Security/ExecutionUrlValidator.php',
+    ];
+
+    /** The classes themselves. */
+    private const DEFINITIONS = [
+        'Service/RequestExecutor.php',
+        'Script/ScriptRequestSender.php',
+    ];
+
+    /** Service references allowed in `src/Resources/config` (the server runner's sender argument). */
+    private const CONFIG_REFERENCES = [
+        "\$sender: '@Nowo\\ApiStudioBundle\\Script\\ScriptRequestSender'",
+    ];
+
+    public function testEveryReferenceToASenderClassIsKnown(): void
     {
+        $known = [];
+        foreach (array_keys(self::SENDERS) as $class) {
+            $known[$this->relativeFile($class)] = true;
+        }
+
         $found = [];
-        foreach ($this->sourceClasses() as $class => $source) {
-            if ($class === RequestExecutor::class || $class === ScriptRequestSender::class) {
+        foreach ($this->sourceFiles() as $relative => $source) {
+            if (in_array($relative, self::DEFINITIONS, true)) {
                 continue;
             }
-            if ($this->receivesSender($class) || preg_match('/new\s+\\\\?(?:[\w\\\\]*\\\\)?(?:RequestExecutor|ScriptRequestSender)\s*\(/', $source) === 1) {
-                $found[$class] = true;
+            $references = $this->references($source);
+            if ($references === 0) {
+                continue;
             }
+            if (in_array($relative, self::DOC_ONLY, true)) {
+                self::assertSame(1, $references, sprintf('%s now uses RequestExecutor / ScriptRequestSender in code: list it in SENDERS and ask ApiStudioLimitGuard before it sends.', $relative));
+                self::assertSame(1, preg_match('/^use Nowo\\\\ApiStudioBundle\\\\(?:Service\\\\RequestExecutor|Script\\\\ScriptRequestSender);$/m', $source), $relative . ' imports the class for a docblock only.');
+
+                continue;
+            }
+            $found[$relative] = true;
         }
         ksort($found);
-        $known = self::SENDERS;
         ksort($known);
 
-        self::assertSame(array_keys($known), array_keys($found), 'A class of src/ receives or builds a RequestExecutor / ScriptRequestSender: list it in SENDERS and ask ApiStudioLimitGuard before it sends.');
+        self::assertSame(array_keys($known), array_keys($found), 'A file of src/ references RequestExecutor / ScriptRequestSender: list it in SENDERS and ask ApiStudioLimitGuard before it sends.');
+    }
+
+    public function testTheBundleConfigReferencesASenderOnlyWhereKnown(): void
+    {
+        $found = [];
+        foreach (glob(__DIR__ . '/../../../src/Resources/config/*') ?: [] as $file) {
+            foreach (file($file) ?: [] as $line) {
+                if (preg_match('/@\??Nowo\\\\?ApiStudioBundle\\\\?(?:Service\\\\?RequestExecutor|Script\\\\?ScriptRequestSender)\b|service\([^)]*(?:RequestExecutor|ScriptRequestSender)/i', $line) === 1) {
+                    $found[] = trim($line);
+                }
+            }
+        }
+
+        self::assertSame(self::CONFIG_REFERENCES, $found, 'A service of the bundle config is wired with a RequestExecutor / ScriptRequestSender: it must ask the run check before it sends.');
+    }
+
+    public function testTheScanSeesEveryFormOfReference(): void
+    {
+        // The detector itself: each form counts, comments and look-alike names do not.
+        $forms = [
+            '<?php use Nowo\ApiStudioBundle\Service\RequestExecutor as Sender;',
+            '<?php function a(\Nowo\ApiStudioBundle\Service\RequestExecutor $e) {}',
+            '<?php $x = new RequestExecutor();',
+            '<?php $this->container->get(RequestExecutor::class);',
+            "<?php \$this->container->get('Nowo\\ApiStudioBundle\\Script\\ScriptRequestSender');",
+            '<?php $class = "Nowo\\ApiStudioBundle\\Service\\requestexecutor";',
+            '<?php trait T { public function run(ScriptRequestSender|null $s): void {} }',
+        ];
+        foreach ($forms as $form) {
+            self::assertSame(1, $this->references($form), $form);
+        }
+        self::assertSame(0, $this->references("<?php\n// RequestExecutor\n/** {@see ScriptRequestSender} */\n\$requestExecutorCount = 1;"));
     }
 
     public function testEveryKnownSenderAsksTheRunCheckBeforeItSends(): void
@@ -90,9 +167,38 @@ final class RunCheckSendersTest extends TestCase
     {
         foreach (self::SENDERS as $class => [$property, $method]) {
             $source = $this->classSource($class);
-            $calls  = preg_match_all(sprintf('/\$this->%s->(?:execute|send)\(/', $property), $source);
-            self::assertSame(1, $calls, sprintf('%s sends from more than one place: each one must ask the run check (list it).', $class));
-            self::assertStringContainsString(sprintf('$this->%s->', $property), $this->methodSource($class, $method));
+            $body   = $this->methodSource($class, $method);
+            $calls  = preg_match_all('/->\s*(?:execute|send)\s*\(/i', $source);
+            self::assertSame(1, $calls, sprintf('%s calls execute() / send() more than once: each call must ask the run check (list it).', $class));
+            self::assertSame(1, preg_match_all('/->\s*(?:execute|send)\s*\(/i', $body), sprintf('%s sends outside %s().', $class, $method));
+            // Every read of the property is in the checked method (no copy into a variable elsewhere).
+            self::assertSame(preg_match_all(sprintf('/->\s*%s\b/', $property), $source), preg_match_all(sprintf('/->\s*%s\b/', $property), $body), sprintf('%s reads $this->%s outside %s().', $class, $property, $method));
+            self::assertStringContainsString(sprintf('$this->%s->', $property), $body);
+
+            // Only the constructor receives the executor / sender (no controller action or method argument).
+            foreach ((new ReflectionClass($class))->getMethods() as $candidate) {
+                if ($candidate->getName() === '__construct') {
+                    continue;
+                }
+                foreach ($candidate->getParameters() as $parameter) {
+                    self::assertFalse($this->isSenderType($parameter->getType()), sprintf('%s::%s() receives a sender as $%s.', $class, $candidate->getName(), $parameter->getName()));
+                }
+            }
+        }
+    }
+
+    public function testNoOtherFileReadsASenderProperty(): void
+    {
+        $known = [];
+        foreach (array_keys(self::SENDERS) as $class) {
+            $known[] = $this->relativeFile($class);
+        }
+        foreach ($this->sourceFiles() as $relative => $source) {
+            if (in_array($relative, $known, true)) {
+                continue;
+            }
+            // A trait used by a sender would reach the property by name without naming the class.
+            self::assertSame(0, preg_match('/->\s*(?:requestExecutor|executor|sender)\b/', $source), $relative . ' reads a property named like a sender: if it sends, list it in SENDERS.');
         }
     }
 
@@ -106,14 +212,28 @@ final class RunCheckSendersTest extends TestCase
     }
 
     /**
-     * @param class-string $class
+     * The references to RequestExecutor / ScriptRequestSender in PHP code (names, strings; comments left out).
      */
-    private function receivesSender(string $class): bool
+    private function references(string $source): int
     {
-        $constructor = (new ReflectionClass($class))->getConstructor();
-        foreach ($constructor?->getParameters() ?? [] as $parameter) {
-            $type = $parameter->getType();
-            if ($type instanceof ReflectionNamedType && ($type->getName() === RequestExecutor::class || $type->getName() === ScriptRequestSender::class)) {
+        $count = 0;
+        foreach (token_get_all($source) as $token) {
+            if (!is_array($token) || in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_VARIABLE, T_WHITESPACE, T_INLINE_HTML], true)) {
+                continue;
+            }
+            if (preg_match('/(?<![A-Za-z0-9_])(?:RequestExecutor|ScriptRequestSender)(?![A-Za-z0-9_])/i', $token[1]) === 1) {
+                ++$count;
+            }
+        }
+
+        return $count;
+    }
+
+    private function isSenderType(?ReflectionType $type): bool
+    {
+        $types = $type instanceof ReflectionUnionType || $type instanceof ReflectionIntersectionType ? $type->getTypes() : [$type];
+        foreach ($types as $single) {
+            if ($single instanceof ReflectionNamedType && in_array($single->getName(), [RequestExecutor::class, ScriptRequestSender::class], true)) {
                 return true;
             }
         }
@@ -122,32 +242,29 @@ final class RunCheckSendersTest extends TestCase
     }
 
     /**
-     * @return iterable<class-string, string>
+     * Every PHP file of `src/`, by path relative to `src/`.
+     *
+     * @return iterable<string, string>
      */
-    private function sourceClasses(): iterable
+    private function sourceFiles(): iterable
     {
-        $root  = __DIR__ . '/../../../src/';
+        $root  = (string) realpath(__DIR__ . '/../../../src') . '/';
         $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root));
         foreach ($files as $file) {
-            if (!$file instanceof SplFileInfo || $file->getExtension() !== 'php') {
-                continue;
-            }
-            $source = (string) file_get_contents($file->getPathname());
-            if (preg_match('/^(?:final\s+|abstract\s+|readonly\s+)*class\s+\w+/m', $source) !== 1) {
-                continue;
-            }
-            $relative = substr($file->getPathname(), strlen($root), -4);
-            $class    = 'Nowo\\ApiStudioBundle\\' . str_replace('/', '\\', $relative);
-            try {
-                $exists = class_exists($class);
-            } catch (Error) {
-                // A bridge of an optional package (SearchKit, UserKit...) that is not installed: it loads no sender.
-                continue;
-            }
-            if ($exists) {
-                yield $class => $source;
+            if ($file instanceof SplFileInfo && $file->getExtension() === 'php') {
+                yield substr($file->getPathname(), strlen($root)) => (string) file_get_contents($file->getPathname());
             }
         }
+    }
+
+    /**
+     * @param class-string $class
+     */
+    private function relativeFile(string $class): string
+    {
+        $file = (string) (new ReflectionClass($class))->getFileName();
+
+        return substr($file, strlen((string) realpath(__DIR__ . '/../../../src') . '/'));
     }
 
     /**

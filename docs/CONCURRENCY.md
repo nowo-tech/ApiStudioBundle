@@ -133,8 +133,16 @@ only when a failure closed it), and the seeder refuses to start over pending cha
   row. Every result is flushed on its own and detached (the identity map stays flat in long runs and in worker mode);
   nothing of a run is kept in a service between requests. A run reads its list of endpoints once when it starts (an endpoint
   added meanwhile waits for the next run) and each endpoint's enabled assertions right after its answer. A run stopped by the host's run check is finished `denied` at once.
+- **Concurrent-run limit (1.27.1, `runner.max_concurrent_runs`, off by default).** A start locks the workspace row
+  (`PESSIMISTIC_WRITE`) in a write unit (`ApiStudioWriteUnit`, READ COMMITTED on MySQL / MariaDB, lost-savepoint safe),
+  counts the actor's running runs of the workspace and inserts the new run row before the commit: two starts never pass
+  the limit (real-database test on MySQL 8.4, MariaDB 11.4, PostgreSQL 16). Only the start takes the lock; the requests
+  of the run hold none.
+- **An exception inside a run (1.27.1)** finishes it `failed` / `aborted` with the counts so far (when the entity manager
+  is still open) and dispatches the completed event before it is rethrown.
 - **A process that dies mid-run** leaves its run `running` with the results written so far; the retention purge removes
-  it with the others once it is old enough. No lock is held across requests.
+  it with the others once it is old enough, and `max_concurrent_runs` stops counting it after `max_run_seconds` + 5
+  minutes (1 hour without it). No lock is held across requests.
 - **Purge.** `nowo:api-studio:runs:purge` reads the ids of the oldest expired runs (no lock), then deletes their results
   and the runs by id in one short transaction per batch (`BatchWriter`, retried on a lock conflict, at most 3 attempts);
   running runs keep writing meanwhile. It refuses to run inside an open transaction.

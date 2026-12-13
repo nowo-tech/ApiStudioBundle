@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Nowo\ApiStudioBundle\Runner;
 
+use DateTimeImmutable;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Nowo\ApiStudioBundle\Assertion\AssertionEvaluator;
 use Nowo\ApiStudioBundle\Assertion\AssertionResponse;
 use Nowo\ApiStudioBundle\Assertion\EndpointAssertions;
+use Nowo\ApiStudioBundle\Doctrine\ApiStudioWriteUnit;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironment;
 use Nowo\ApiStudioBundle\Entity\ApiFolder;
@@ -38,9 +41,11 @@ use Nowo\ApiStudioBundle\Service\VariableSyntax;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 use function array_intersect;
 use function count;
+use function hrtime;
 use function preg_match_all;
 use function rtrim;
 use function usort;
@@ -61,12 +66,31 @@ use function usort;
  * 6. the endpoint's assertions on the masked answer; the result row (masked excerpts only).
  *
  * Scripts are not run (pre / post request scripts need the browser or the server runner). Bounded by
- * `runner.max_requests_per_run` and `runner.max_iterations` before anything is written. {@see ApiRunCompletedEvent}
- * once the run row holds its final state. Stateless (worker-safe): every run keeps its state in local variables and
- * its own rows; concurrent runs of the same folder write separate runs and never wait on each other's rows.
+ * `runner.max_requests_per_run` and `runner.max_iterations` before anything is written; since 1.27.1 (audit ZIC-3),
+ * optionally, by `runner.max_concurrent_runs` (running runs of the actor in the workspace, counted under the workspace
+ * row lock with the insert of the new run) and `runner.max_run_seconds` (checked before each request: past it the run
+ * stops and finishes `failed` with the code {@see self::CODE_TIME_LIMIT}). An exception inside the run (1.27.1, audit
+ * ZIC-4) finishes it `failed` with the code {@see self::CODE_ABORTED} while the entity manager is open, dispatches the
+ * completed event and is rethrown. {@see ApiRunCompletedEvent} once the run row holds its final state.
+ *
+ * Stateless (worker-safe): every run keeps its state in local variables and its own rows; concurrent runs of the same
+ * folder write separate runs and never wait on each other's rows (only the concurrent-run count, when enabled, takes
+ * the workspace row lock for the count and the insert of the run row).
  */
 final readonly class CollectionRunner
 {
+    /** Code of a run stopped by `runner.max_run_seconds` (status `failed`). */
+    public const CODE_TIME_LIMIT = 'time_limit';
+
+    /** Code of a run an exception interrupted (status `failed`). */
+    public const CODE_ABORTED = 'aborted';
+
+    /** Without `runner.max_run_seconds`, a running row older than this is a dead process, not a running run. */
+    private const STALE_RUN_SECONDS = 3600;
+
+    /** With `runner.max_run_seconds`, the margin of the last request's own timeout before a running row is dead. */
+    private const STALE_MARGIN_SECONDS = 300;
+
     public function __construct(
         private EntityManagerInterface $entityManager,
         private RequestExecutor $executor,
@@ -82,6 +106,10 @@ final readonly class CollectionRunner
         private bool $enabled = false,
         private int $maxRequests = 200,
         private int $maxIterations = 10,
+        /** 1.27.1: most running runs per actor and workspace; null = no limit. */
+        private ?int $maxConcurrentRuns = null,
+        /** 1.27.1: wall-clock seconds of one run; null = no limit. */
+        private ?int $maxRunSeconds = null,
     ) {
     }
 
@@ -145,6 +173,7 @@ final readonly class CollectionRunner
      * Runs `$plan` and returns its run (finished).
      *
      * @throws RunRefusedException when the run is refused before anything is written or sent
+     * @throws Throwable what interrupted the run, after the run was finished `failed` / {@see self::CODE_ABORTED}
      */
     public function run(RunPlan $plan): ApiRun
     {
@@ -173,18 +202,52 @@ final readonly class CollectionRunner
             ->setFolderId($plan->folder?->getId())
             ->setEnvironment($plan->environment?->getId(), $plan->environment?->getName())
             ->setStartedBy($plan->actorId);
-        $this->entityManager->persist($run);
-        $this->entityManager->flush();
+        $this->start($run, $workspace, $plan->actorId);
         $this->logger?->info('Api Studio collection run started.', ['bundle' => 'api_studio', 'run_id' => $run->getId(), 'workspace_id' => $workspace->getId(), 'requests' => count($endpoints) * $plan->iterations]);
 
-        $counts     = ['requests' => 0, 'passed' => 0, 'failed' => 0, 'assertions_passed' => 0, 'assertions_failed' => 0];
-        $deniedCode = null;
-        $sequence   = 0;
-        for ($iteration = 1; $iteration <= $plan->iterations && $deniedCode === null; ++$iteration) {
+        $counts   = ['requests' => 0, 'passed' => 0, 'failed' => 0, 'assertions_passed' => 0, 'assertions_failed' => 0];
+        $deadline = $this->maxRunSeconds !== null ? (int) hrtime(true) + $this->maxRunSeconds * 1_000_000_000 : null;
+        try {
+            [$status, $code] = $this->loop($run, $plan, $endpoints, $deadline, $counts);
+            $run->finish($status, $counts['requests'], $counts['passed'], $counts['failed'], $counts['assertions_passed'], $counts['assertions_failed'], $code);
+            $this->entityManager->flush();
+        } catch (Throwable $e) {
+            $this->abort($run, $plan, $counts, $e);
+
+            throw $e;
+        }
+        $this->logger?->info('Api Studio collection run finished.', ['bundle' => 'api_studio', 'run_id' => $run->getId(), 'status' => $status->value] + $counts);
+        $this->completed($run, $plan, $status, $counts);
+
+        return $run;
+    }
+
+    /**
+     * The requests of the run, in order, until the end, a refusal of the run check, the first failure with `bail` or
+     * the run's deadline.
+     *
+     * @param list<ApiEndpoint> $endpoints
+     * @param array{requests: int, passed: int, failed: int, assertions_passed: int, assertions_failed: int} $counts
+     *
+     * @return array{0: RunStatus, 1: string|null} the final status and its code
+     */
+    private function loop(ApiRun $run, RunPlan $plan, array $endpoints, ?int $deadline, array &$counts): array
+    {
+        $code     = null;
+        $denied   = false;
+        $sequence = 0;
+        for ($iteration = 1; $iteration <= $plan->iterations && $code === null; ++$iteration) {
             foreach ($endpoints as $endpoint) {
+                if ($deadline !== null && hrtime(true) > $deadline) {
+                    $code = self::CODE_TIME_LIMIT;
+                    $this->logger?->notice('Api Studio collection run stopped: runner.max_run_seconds reached.', ['bundle' => 'api_studio', 'run_id' => $run->getId()]);
+
+                    break;
+                }
                 $outcome = $this->runOne($run, $plan, $endpoint, ++$sequence, $iteration, $counts);
                 if ($outcome instanceof ApiStudioLimitDeniedException) {
-                    $deniedCode = $outcome->reason;
+                    $code   = $outcome->reason;
+                    $denied = true;
 
                     break;
                 }
@@ -195,14 +258,99 @@ final readonly class CollectionRunner
         }
 
         $status = match (true) {
-            $deniedCode !== null                                      => RunStatus::Denied,
-            $counts['failed'] > 0 || $counts['assertions_failed'] > 0 => RunStatus::Failed,
-            default                                                   => RunStatus::Passed,
+            $denied                                                                     => RunStatus::Denied,
+            $code !== null || $counts['failed'] > 0 || $counts['assertions_failed'] > 0 => RunStatus::Failed,
+            default                                                                     => RunStatus::Passed,
         };
-        $run->finish($status, $counts['requests'], $counts['passed'], $counts['failed'], $counts['assertions_passed'], $counts['assertions_failed'], $deniedCode);
-        $this->entityManager->flush();
-        $this->logger?->info('Api Studio collection run finished.', ['bundle' => 'api_studio', 'run_id' => $run->getId(), 'status' => $status->value] + $counts);
 
+        return [$status, $code];
+    }
+
+    /**
+     * Persists the new run row. With `runner.max_concurrent_runs`, the actor's running runs of the workspace are
+     * counted under the workspace row lock and the row is inserted in the same transaction (two starts cannot pass the
+     * limit; REQ-RUNTIME-003).
+     *
+     * @throws RunRefusedException {@see RunRefusedException::TOO_MANY_RUNNING}
+     */
+    private function start(ApiRun $run, ApiWorkspace $workspace, ?string $actorId): void
+    {
+        $this->entityManager->persist($run);
+        $maxConcurrentRuns = $this->maxConcurrentRuns;
+        if ($maxConcurrentRuns === null) {
+            $this->entityManager->flush();
+
+            return;
+        }
+
+        try {
+            // One transaction (lost-savepoint safe, original failure rethrown): the lock, the count, the insert.
+            ApiStudioWriteUnit::run($this->entityManager, function () use ($workspace, $actorId, $maxConcurrentRuns): void {
+                $this->entityManager->lock($workspace, LockMode::PESSIMISTIC_WRITE);
+                if ($this->countRunning($workspace, $actorId) >= $maxConcurrentRuns) {
+                    throw new RunRefusedException(RunRefusedException::TOO_MANY_RUNNING);
+                }
+            }, true);
+        } catch (Throwable $e) {
+            // Nothing of a refused or failed start stays in the unit of work.
+            $this->entityManager->detach($run);
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Running runs of `$actorId` (anonymous runs together) in the workspace, started recently enough to be alive.
+     */
+    private function countRunning(ApiWorkspace $workspace, ?string $actorId): int
+    {
+        $alive   = $this->maxRunSeconds !== null ? $this->maxRunSeconds + self::STALE_MARGIN_SECONDS : self::STALE_RUN_SECONDS;
+        $builder = $this->entityManager->createQueryBuilder()
+            ->select('COUNT(r.id)')
+            ->from(ApiRun::class, 'r')
+            ->where('r.workspace = :workspace')
+            ->andWhere('r.status = :running')
+            ->andWhere('r.startedAt > :since')
+            ->setParameter('workspace', $workspace)
+            ->setParameter('running', RunStatus::Running->value)
+            ->setParameter('since', new DateTimeImmutable('-' . $alive . ' seconds'), 'datetime_immutable');
+        if ($actorId === null) {
+            $builder->andWhere('r.startedBy IS NULL');
+        } else {
+            $builder->andWhere('r.startedBy = :actor')->setParameter('actor', $actorId);
+        }
+
+        return (int) $builder->getQuery()->getSingleScalarResult();
+    }
+
+    /**
+     * An exception interrupted the run (audit ZIC-4): the run is finished `failed` / {@see self::CODE_ABORTED} with
+     * the counts so far while the entity manager is still open, and the completed event is dispatched. Nothing here
+     * replaces the original exception (the caller rethrows it).
+     *
+     * @param array{requests: int, passed: int, failed: int, assertions_passed: int, assertions_failed: int} $counts
+     */
+    private function abort(ApiRun $run, RunPlan $plan, array $counts, Throwable $cause): void
+    {
+        $this->logger?->error('Api Studio collection run aborted by an exception.', ['bundle' => 'api_studio', 'run_id' => $run->getId(), 'exception' => $cause::class]);
+        try {
+            if ($this->entityManager->isOpen()) {
+                $run->finish(RunStatus::Failed, $counts['requests'], $counts['passed'], $counts['failed'], $counts['assertions_passed'], $counts['assertions_failed'], self::CODE_ABORTED);
+                $this->entityManager->flush();
+            }
+            $this->completed($run, $plan, RunStatus::Failed, $counts);
+        } catch (Throwable $secondary) {
+            $this->logger?->error('Api Studio collection run: the aborted run could not be finished.', ['bundle' => 'api_studio', 'run_id' => $run->getId(), 'exception' => $secondary::class]);
+        }
+    }
+
+    /**
+     * @param array{requests: int, passed: int, failed: int, assertions_passed: int, assertions_failed: int} $counts
+     */
+    private function completed(ApiRun $run, RunPlan $plan, RunStatus $status, array $counts): void
+    {
+        $workspace = $run->getWorkspace();
+        $service   = $plan->service;
         $this->dispatcher?->dispatch(new ApiRunCompletedEvent(
             runId: (int) $run->getId(),
             workspaceId: (int) $workspace->getId(),
@@ -219,8 +367,6 @@ final readonly class CollectionRunner
             assertionsFailed: $counts['assertions_failed'],
             actorId: $plan->actorId,
         ));
-
-        return $run;
     }
 
     /**

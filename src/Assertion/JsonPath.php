@@ -26,7 +26,8 @@ use function substr;
  *
  * No filters, slices, unions or script expressions (nothing is evaluated). Limits: expressions of at most
  * {@see self::MAX_LENGTH} characters, at most {@see self::MAX_NODES} nodes visited per evaluation (a recursive descent
- * over a huge document stops with {@see LengthException}). Stateless.
+ * over a huge document stops with {@see LengthException}), and the caller's {@see EvaluationDeadline} (1.27.1, checked per
+ * segment and per descended container). Stateless.
  */
 final class JsonPath
 {
@@ -77,19 +78,22 @@ final class JsonPath
      * The values `$expression` selects in `$document`, in document order.
      *
      * @throws InvalidArgumentException when the expression is not supported
-     * @throws LengthException when more than {@see self::MAX_NODES} nodes would be visited
+     * @throws LengthException when more than {@see self::MAX_NODES} nodes would be visited, or past `$deadline`
+     *                         ({@see EvaluationTooComplexException})
      *
      * @return list<mixed>
      */
-    public static function select(mixed $document, string $expression): array
+    public static function select(mixed $document, string $expression, ?EvaluationDeadline $deadline = null): array
     {
+        $deadline ??= EvaluationDeadline::none();
         $nodes   = [$document];
         $visited = 0;
         foreach (self::parse($expression) as [$kind, $key]) {
+            $deadline->check();
             $next = [];
             foreach ($nodes as $node) {
                 if ($kind === 'deep') {
-                    self::descend($node, $key, $next, $visited);
+                    self::descend($node, $key, $next, $visited, $deadline);
 
                     continue;
                 }
@@ -130,11 +134,12 @@ final class JsonPath
      *
      * @param list<mixed> $out
      */
-    private static function descend(mixed $node, int|string|null $name, array &$out, int &$visited): void
+    private static function descend(mixed $node, int|string|null $name, array &$out, int &$visited, EvaluationDeadline $deadline): void
     {
         if (!is_array($node)) {
             return;
         }
+        $deadline->check();
         foreach (array_keys($node) as $key) {
             if (++$visited > self::MAX_NODES) {
                 throw new LengthException('The JSONPath selects too many nodes.');
@@ -142,7 +147,7 @@ final class JsonPath
             if ($name === null || (!array_is_list($node) && (string) $key === (string) $name)) {
                 $out[] = $node[$key];
             }
-            self::descend($node[$key], $name, $out, $visited);
+            self::descend($node[$key], $name, $out, $visited, $deadline);
         }
     }
 

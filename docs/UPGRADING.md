@@ -4,6 +4,7 @@
 
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020)
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020-1)
+- [To 1.27.1](#to-1271)
 - [To 1.27.0](#to-1270)
 - [To 1.26.0](#to-1260)
 - [To 1.25.0](#to-1250)
@@ -100,6 +101,43 @@ No breaking changes. **No application upgrade steps.**
 ```bash
 composer update nowo-tech/api-studio-bundle
 ```
+
+## To 1.27.1
+
+From **1.27.0**: a patch release (fold of audit ZIC), no schema change, no breaking change of the PHP API.
+
+```bash
+composer update nowo-tech/api-studio-bundle
+```
+
+**Optional run limits (off by default).** `runner.max_concurrent_runs` (running runs per actor and workspace) and
+`runner.max_run_seconds` (wall-clock time of one run; past it the run finishes `failed` with the code `time_limit`).
+Runs from the pages execute inside the HTTP request: setting `max_run_seconds` below your request time limit lets a long
+run end with a report instead of a timeout.
+
+```yaml
+nowo_api_studio:
+    runner:
+        max_concurrent_runs: 2      # null (default) = no limit
+        max_run_seconds: 25         # null (default) = no limit
+        assertion_time_limit_ms: 2000
+```
+
+**Assertions that may now answer differently (security bounds, audit ZIC-1).** Check your saved XPath assertions:
+
+- XPath expressions using the `following` / `preceding` (or `-sibling`) axes, predicates nested deeper than 2, or `//`,
+  the `descendant` / `ancestor` axes or an absolute path inside a predicate are refused when saved and answer
+  `too_complex` when evaluated (rewrite them with child paths, e.g. `//item[@id='3']/name`, or `count(//item)` outside
+  a predicate);
+- the assertions of one response stop after `runner.assertion_time_limit_ms` (default 2000 ms; `0` turns the deadline
+  off, the step and node limits stay);
+- a JSON Schema over an object with very many members, `patternProperties` or a long `enum` may now stop at
+  `JsonSchemaCheck::MAX_STEPS` (`schema_too_complex`): every member, pattern test and enum candidate counts.
+
+**Runs interrupted by an exception** are now finished `failed` with the code `aborted` and dispatch
+`ApiRunCompletedEvent` (status `failed`) before the exception is rethrown: a listener that counted completed runs also
+sees these. A pm.sendRequest refused by the run check carries `code` in the server runner's reply (custom sidecars may
+read it).
 
 ## To 1.27.0
 

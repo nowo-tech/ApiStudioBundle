@@ -184,7 +184,9 @@ final class RunCollectionCommand extends Command
                     actorId: is_string($actor) ? $actor : null,
                 ));
             } catch (RunRefusedException $refused) {
-                $io->error(sprintf('The run was refused before anything was sent (%s): at most %d iteration(s) and %d request(s) per run.', $refused->reason, $this->runner->maxIterations(), $this->runner->maxRequests()));
+                $io->error($refused->reason === RunRefusedException::TOO_MANY_RUNNING
+                    ? 'The run was refused before anything was sent (too_many_running): too many runs of this actor are running in the workspace (runner.max_concurrent_runs).'
+                    : sprintf('The run was refused before anything was sent (%s): at most %d iteration(s) and %d request(s) per run.', $refused->reason, $this->runner->maxIterations(), $this->runner->maxRequests()));
 
                 return self::EXIT_REFUSED;
             }
@@ -216,7 +218,8 @@ final class RunCollectionCommand extends Command
             match ($run->getStatus()) {
                 RunStatus::Passed => $io->success($summary),
                 RunStatus::Denied => $io->error($summary . sprintf(' Stopped: a request was not sent, a limit of the account was reached (%s).', (string) $run->getDeniedCode())),
-                default           => $io->error($summary),
+                // 1.27.1: a failed run stopped by runner.max_run_seconds carries its code.
+                default => $io->error($summary . ($run->getDeniedCode() !== null ? sprintf(' Stopped (%s).', $run->getDeniedCode()) : '')),
             };
 
             return;
