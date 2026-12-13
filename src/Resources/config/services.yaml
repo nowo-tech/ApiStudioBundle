@@ -257,6 +257,7 @@ services:
         arguments:
             $timeLimitMs: '%nowo_api_studio.runner.assertion_time_limit_ms%'
             $maxXmlNodes: '%nowo_api_studio.runner.assertion_max_xml_nodes%'
+            $maxXmlBytes: '%nowo_api_studio.runner.assertion_max_xml_bytes%'
 
     Nowo\ApiStudioBundle\Runner\CollectionRunner:
         arguments:

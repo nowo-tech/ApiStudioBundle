@@ -45,7 +45,8 @@ use const JSON_UNESCAPED_UNICODE;
  * `schema_too_complex`, `too_complex`).
  *
  * Bodies above {@see self::MAX_PARSE_BYTES} are not parsed (`too_large`), XPath is not evaluated on a document of more
- * than `runner.assertion_max_xml_nodes` nodes (`too_large`, 1.28.0). One call has a wall-clock budget of
+ * than `runner.assertion_max_xml_nodes` nodes or `runner.assertion_max_xml_bytes` bytes, nor with more than
+ * {@see XmlXPath::MAX_NAMESPACES_IN_SCOPE} namespaces in scope on an element (`too_large`, 1.28.0). One call has a wall-clock budget of
  * `runner.assertion_time_limit_ms` (1.28.0, audit ZIC-1, {@see EvaluationDeadline}): checked before each assertion
  * and inside the JSON Schema, JSONPath and XPath loops; past it the assertion in progress and the ones left answer
  * `too_complex` (`schema_too_complex` for a JSON Schema). Stateless (worker-safe): the parsed body and the deadline
@@ -67,6 +68,8 @@ final readonly class AssertionEvaluator
         private int $timeLimitMs = self::DEFAULT_TIME_LIMIT_MS,
         /** Largest XML document an XPath assertion is evaluated on, in nodes (1.28.0, audit ZIH-1). */
         private int $maxXmlNodes = XmlXPath::DEFAULT_MAX_DOCUMENT_NODES,
+        /** Most bytes of text, attribute, comment and PI values of an XML document an XPath assertion is evaluated on (1.28.0, audit ZIH-8). */
+        private int $maxXmlBytes = XmlXPath::DEFAULT_MAX_DOCUMENT_BYTES,
     ) {
     }
 
@@ -199,7 +202,7 @@ final readonly class AssertionEvaluator
             return [false, null, $document->code, null];
         }
         try {
-            $values = XmlXPath::evaluate($document, $target, false, $deadline, $this->maxXmlNodes);
+            $values = XmlXPath::evaluate($document, $target, false, $deadline, $this->maxXmlNodes, $this->maxXmlBytes);
         } catch (EvaluationTooComplexException) {
             return [false, null, 'too_complex', null];
         } catch (LengthException) {

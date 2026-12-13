@@ -13,6 +13,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 use function mb_convert_encoding;
+use function sprintf;
 use function str_repeat;
 use function usleep;
 
@@ -126,6 +127,8 @@ final class XmlXPathTest extends TestCase
         yield 'union outside predicates' => ['//a | //b', false];
         yield 'parent steps outside predicates' => ['//a/../b/../c', false];
         yield 'following axis' => ['//a/following::b', true];
+        yield 'namespace axis' => ['count(//*/namespace::*)', true];
+        yield 'namespace axis in a predicate' => ["//a[namespace :: *[. = 'urn:x']]", true];
         yield 'preceding axis in a predicate' => ['//a[preceding::b]', true];
         yield 'following-sibling outside a predicate' => ['//a/following-sibling::b', true];
         yield 'preceding-sibling outside a predicate' => ['//a/preceding-sibling :: b', true];
@@ -206,6 +209,79 @@ final class XmlXPathTest extends TestCase
 
         // No cap (null): the caller's choice.
         self::assertSame(['1'], XmlXPath::evaluate($large, '/r/a[1]', false, null, null));
+    }
+
+    public function testNamespaceDeclarationsInScopeAreCapped(): void
+    {
+        // Audit ZIH-7: 20,000 declarations on the root with 100 children ran `count(//*/namespace::*)` for 110 s, and
+        // 2,000 x 2,000 exhausted 1 GB. The body is refused before the tree is built.
+        foreach ([[20_000, 100], [2_000, 2_000]] as [$declarations, $children]) {
+            $start = hrtime(true);
+            try {
+                XmlXPath::load(self::namespaces($declarations, '', str_repeat('<a/>', $children)));
+                self::fail('too many namespaces');
+            } catch (InvalidArgumentException $e) {
+                self::assertSame('too_large', $e->getMessage());
+            }
+            self::assertLessThan(1.0, (hrtime(true) - $start) / 1e9);
+        }
+
+        // In scope: inherited declarations add up along a branch, never across siblings; a default namespace counts.
+        $max = XmlXPath::MAX_NAMESPACES_IN_SCOPE;
+        self::assertSame(['1'], XmlXPath::evaluate(XmlXPath::load(self::namespaces($max, '', '<a/>')), 'count(/*/*)'));
+        $siblings = self::namespaces(32, '', str_repeat(self::namespaces(32, 'q', '', 'a'), 3));
+        self::assertSame(['3'], XmlXPath::evaluate(XmlXPath::load($siblings), 'count(/*/*)'));
+        foreach ([self::namespaces($max + 1, '', ''), self::namespaces(32, '', '<a xmlns="urn:d">' . self::namespaces(32, 'q', '', 'b') . '</a>')] as $xml) {
+            try {
+                XmlXPath::load($xml);
+                self::fail('too many namespaces in scope');
+            } catch (InvalidArgumentException $e) {
+                self::assertSame('too_large', $e->getMessage());
+            }
+        }
+        // A body that is not XML is still refused by the parser.
+        $this->expectExceptionMessage('not_xml');
+        XmlXPath::load('<r xmlns:a="urn:a"><a>');
+    }
+
+    public function testTheTextOfTheDocumentIsCapped(): void
+    {
+        // Audit ZIH-8: 2 MiB of text under the node cap made `contains(.., …)` run 4.8 s.
+        $text  = str_repeat('x', 830);
+        $large = XmlXPath::load('<r>' . str_repeat('<a>' . $text . '</a>', 2_499) . '</r>');
+        $start = hrtime(true);
+        foreach (['//a[contains(.., "zz")]', '//a[string-length(..) > 1]', '/r/a != /r/a'] as $expression) {
+            try {
+                XmlXPath::evaluate($large, $expression);
+                self::fail('above the byte cap');
+            } catch (InvalidArgumentException $e) {
+                self::assertSame('too_large', $e->getMessage());
+            }
+        }
+        self::assertLessThan(1.0, (hrtime(true) - $start) / 1e9);
+        self::assertCount(2_499, XmlXPath::evaluate($large, '/r/a', false, null, null, null), 'null: no cap');
+
+        // Attribute, comment and processing-instruction values count with the text.
+        $document = XmlXPath::load('<r a="12345"><!--1234--><?p 123?>12</r>');
+        self::assertSame(['12'], XmlXPath::evaluate($document, '/r', false, null, null, 14));
+        foreach ([13, 10, 6] as $cap) {
+            try {
+                XmlXPath::evaluate($document, '/r', false, null, null, $cap);
+                self::fail('cap ' . $cap);
+            } catch (InvalidArgumentException $e) {
+                self::assertSame('too_large', $e->getMessage());
+            }
+        }
+    }
+
+    private static function namespaces(int $count, string $prefix, string $children, string $name = 'r'): string
+    {
+        $declarations = '';
+        for ($i = 0; $i < $count; ++$i) {
+            $declarations .= sprintf(' xmlns:%sp%d="urn:%d"', $prefix, $i, $i);
+        }
+
+        return sprintf('<%s%s>%s</%s>', $name, $declarations, $children, $name);
     }
 
     public function testTheDeadlineIsCheckedBeforeTheExpressionRuns(): void

@@ -163,6 +163,18 @@ final class AssertionEvaluatorTest extends TestCase
         self::assertSame([false, 'too_large'], [($r = (new AssertionEvaluator())->evaluate($one, $xml)[0])['passed'], $r['error']]);
         self::assertTrue((new AssertionEvaluator(maxXmlNodes: 6_001))->evaluate($one, $xml)[0]['passed']);
         self::assertSame('too_large', (new AssertionEvaluator(maxXmlNodes: 6_000))->evaluate($one, $xml)[0]['error']);
+        // Audit ZIH-8: and its text.
+        self::assertSame('too_large', (new AssertionEvaluator(maxXmlNodes: 6_001, maxXmlBytes: 2_999))->evaluate($one, $xml)[0]['error']);
+        self::assertTrue((new AssertionEvaluator(maxXmlNodes: 6_001, maxXmlBytes: 3_000))->evaluate($one, $xml)[0]['passed']);
+        // Audit ZIH-7: namespaces, refused when the body is parsed.
+        $namespaces = new AssertionResponse(200, [], '<r' . str_repeat(' xmlns:p="urn:p"', 1) . '></r>', 1);
+        self::assertTrue((new AssertionEvaluator())->evaluate([self::assertion(AssertionType::XPath, '/r', AssertionOperator::Exists)], $namespaces)[0]['passed']);
+        $many = '<r';
+        for ($i = 0; $i <= 64; ++$i) {
+            $many .= ' xmlns:p' . $i . '="urn:p"';
+        }
+        $namespaces = new AssertionResponse(200, [], $many . '/>', 1);
+        self::assertSame('too_large', (new AssertionEvaluator())->evaluate([self::assertion(AssertionType::XPath, '/r', AssertionOperator::Exists)], $namespaces)[0]['error']);
     }
 
     public function testExcerptsAreMaskedAndCapped(): void

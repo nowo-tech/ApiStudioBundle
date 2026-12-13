@@ -38,6 +38,7 @@ use function in_array;
 use function is_array;
 use function is_string;
 use function ksort;
+use function ltrim;
 use function preg_match;
 use function preg_match_all;
 use function realpath;
@@ -53,6 +54,8 @@ use const T_COMMENT;
 use const T_CONSTANT_ENCAPSED_STRING;
 use const T_DOC_COMMENT;
 use const T_INLINE_HTML;
+use const T_NAME_FULLY_QUALIFIED;
+use const T_STRING;
 use const T_VARIABLE;
 use const T_WHITESPACE;
 
@@ -72,7 +75,9 @@ use const T_WHITESPACE;
  * `NoPrivateNetworkHttpClient`, anything of the `HttpClient` namespaces), {@see GuardedSoapClient},
  * {@see GuardedWsdlLoader}, {@see ResponseBodyReader} — are referenced only from {@see self::PRIMITIVE_USERS}, and a
  * string `'execute'` / `'send'` (a callable such as `[$executor, 'send']`) only where {@see self::METHOD_NAME_STRINGS}
- * allows it.
+ * allows it. The native ways out — `\SoapClient` (only {@see GuardedSoapClient} extends it), the `curl_*`, socket and
+ * stream-socket functions, and the file functions that open a URL (`fopen`, `file_get_contents`, `file`, `readfile`,
+ * `copy`, `get_headers`, …) — are not called anywhere in `src/` (audit ZIH, Info).
  */
 final class RunCheckSendersTest extends TestCase
 {
@@ -114,7 +119,7 @@ final class RunCheckSendersTest extends TestCase
     private const PRIMITIVE_USERS = [
         'Service/RequestExecutor.php'    => ['HttpClient', 'HttpClientInterface', 'NoPrivateNetworkHttpClient', 'GuardedSoapClient', 'GuardedWsdlLoader', 'ResponseBodyReader'],
         'Script/ScriptRequestSender.php' => ['HttpClient', 'HttpClientInterface', 'NoPrivateNetworkHttpClient', 'ResponseBodyReader'],
-        'Soap/GuardedSoapClient.php'     => ['HttpClient', 'HttpClientInterface', 'NoPrivateNetworkHttpClient', 'GuardedSoapClient', 'GuardedWsdlLoader', 'ResponseBodyReader'],
+        'Soap/GuardedSoapClient.php'     => ['HttpClient', 'HttpClientInterface', 'NoPrivateNetworkHttpClient', 'GuardedSoapClient', 'GuardedWsdlLoader', 'ResponseBodyReader', 'SoapClient'],
         'Soap/GuardedWsdlLoader.php'     => ['HttpClient', 'HttpClientInterface', 'GuardedWsdlLoader', 'ResponseBodyReader'],
         'Service/ResponseBodyReader.php' => ['HttpClient', 'HttpClientInterface', 'ResponseBodyReader'],
         // Imported for a docblock `{@see}` only (one reference: the `use` line, checked below).
@@ -146,7 +151,21 @@ final class RunCheckSendersTest extends TestCase
         self::assertSame(['HttpClientInterface' => 1], $this->primitives('<?php function a(HttpClientInterface $c) {}'));
         self::assertSame(['HttpClient' => 2], $this->primitives('<?php use Symfony\Component\HttpClient\HttpClient as H;'));
         self::assertSame(['GuardedSoapClient' => 1, 'ResponseBodyReader' => 1], $this->primitives('<?php new GuardedSoapClient(); ResponseBodyReader::read();'));
+        self::assertSame(['SoapClient' => 1], $this->primitives('<?php $c = new \\SoapClient(null, []);'));
         self::assertSame([], $this->primitives("<?php\n// HttpClientInterface\n\$httpClient = 1; \$x->httpClientOptions();"));
+    }
+
+    public function testNoNativeNetworkFunctionIsCalled(): void
+    {
+        $found = [];
+        foreach ($this->sourceFiles() as $relative => $source) {
+            foreach ($this->nativeNetworkCalls($source) as $call) {
+                $found[] = $relative . ': ' . $call;
+            }
+        }
+
+        self::assertSame([], $found, 'src/ calls a native network or URL-opening function: send through RequestExecutor / ScriptRequestSender instead.');
+        self::assertSame(['curl_init', 'fsockopen', 'file_get_contents', 'copy', 'stream_socket_client'], $this->nativeNetworkCalls('<?php curl_init($u); \\fsockopen($h); file_get_contents ($u); copy($a, $b); \\stream_socket_client($u); $this->copy(); A::file(); function file() {} new Copy($x); Copy($x); // fopen($u)'));
     }
 
     public function testNoStringNamesASendingMethod(): void
@@ -315,7 +334,7 @@ final class RunCheckSendersTest extends TestCase
             if (!is_array($token) || in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_VARIABLE, T_WHITESPACE, T_INLINE_HTML], true)) {
                 continue;
             }
-            if (preg_match_all('/(?<![A-Za-z0-9_])(HttpClient|HttpClientInterface|NoPrivateNetworkHttpClient|GuardedSoapClient|GuardedWsdlLoader|ResponseBodyReader)(?![A-Za-z0-9_])/', $token[1], $matches) > 0) {
+            if (preg_match_all('/(?<![A-Za-z0-9_])(HttpClient|HttpClientInterface|NoPrivateNetworkHttpClient|GuardedSoapClient|GuardedWsdlLoader|ResponseBodyReader|SoapClient)(?![A-Za-z0-9_])/', $token[1], $matches) > 0) {
                 foreach ($matches[1] as $name) {
                     $names[$name] = ($names[$name] ?? 0) + 1;
                 }
@@ -324,6 +343,50 @@ final class RunCheckSendersTest extends TestCase
         ksort($names);
 
         return $names;
+    }
+
+    /**
+     * Calls of native functions that open a network connection or a URL (methods and declarations left out).
+     *
+     * @return list<string>
+     */
+    private function nativeNetworkCalls(string $source): array
+    {
+        $tokens = token_get_all($source);
+        $calls  = [];
+        foreach ($tokens as $i => $token) {
+            if (!is_array($token) || !in_array($token[0], [T_STRING, T_NAME_FULLY_QUALIFIED], true)) {
+                continue;
+            }
+            $name = ltrim($token[1], '\\');
+            if (preg_match('/^(?:curl_\w+|socket_\w+|stream_socket_\w+|p?fsockopen|fopen|file_get_contents|file|readfile|copy|get_headers|get_meta_tags|stream_context_create|simplexml_load_file|getimagesize)$/', $name) !== 1) {
+                continue;
+            }
+            $next = $this->neighbour($tokens, $i, 1);
+            $prev = $this->neighbour($tokens, $i, -1);
+            if ($next === '(' && !in_array($prev, ['->', '?->', '::', 'function', 'new'], true)) {
+                $calls[] = $name;
+            }
+        }
+
+        return $calls;
+    }
+
+    /**
+     * @param array<int, array{0: int, 1: string, 2: int}|string> $tokens
+     */
+    private function neighbour(array $tokens, int $index, int $step): ?string
+    {
+        for ($i = $index + $step; isset($tokens[$i]); $i += $step) {
+            $token = $tokens[$i];
+            if (is_array($token) && in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                continue;
+            }
+
+            return is_array($token) ? $token[1] : $token;
+        }
+
+        return null;
     }
 
     /**

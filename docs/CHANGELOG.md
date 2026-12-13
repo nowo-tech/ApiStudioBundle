@@ -103,18 +103,26 @@ Folds of audits ZIC and ZIH (1.27.0), released as a minor: no schema change, no 
   is not evaluated on a larger XML document (nodes and attributes, counted in linear time after parsing) and answers
   `too_large`. `XmlXPath::DEFAULT_MAX_DOCUMENT_NODES`, trailing `?int $maxDocumentNodes` on `XmlXPath::evaluate()`
   (null = no cap) and `int $maxXmlNodes` on `AssertionEvaluator::__construct()`.
+- **XPath text and namespace caps (audits ZIH-7, ZIH-8).** `runner.assertion_max_xml_bytes` (default 262144 = 256 KiB,
+  1 KiB–2 MiB): an XPath assertion is not evaluated when the text, attribute, comment and processing-instruction values
+  of the document add up to more (`too_large`; `XmlXPath::DEFAULT_MAX_DOCUMENT_BYTES`, trailing `?int
+  $maxDocumentBytes` on `XmlXPath::evaluate()`, `int $maxXmlBytes` on `AssertionEvaluator::__construct()`). An XML
+  body with an element that has more than `XmlXPath::MAX_NAMESPACES_IN_SCOPE` (64) namespace declarations in scope is
+  refused by `XmlXPath::load()` before the tree is built (`too_large`; read in one linear pass), and the `namespace`
+  axis is refused in expressions: libxml copies and de-duplicates namespace nodes in quadratic time and memory.
 
 ### Changed
 
 - **XPath cost caps (audits ZIC-1, ZIH-1, ZIH-2).** XPath runs in one native call that cannot be interrupted, so its
-  cost is bounded before it starts: by the input (the node cap above) and by the expression, refused when saved
-  (`assertion.error.xpath_complex`) and answering `too_complex` without running: the `following` / `preceding` axes
-  anywhere; the `following-sibling` / `preceding-sibling` axes outside a predicate; predicates nested deeper than 2;
+  cost is bounded before it starts: by the input (the node, text and namespace caps above) and by the expression,
+  refused when saved (`assertion.error.xpath_complex`) and answering `too_complex` without running: the `namespace`,
+  `following` and `preceding` axes anywhere; the `following-sibling` / `preceding-sibling` axes outside a predicate; predicates nested deeper than 2;
   inside a predicate the union `|`, the `ancestor` (and `-or-self`) axes and absolute paths; and more than one wide
   step (`..`, `parent::`, the sibling axes, `//`, `descendant` / `descendant-or-self`) inside the predicates of an
   expression, or any with nested predicates (`XmlXPath::isTooComplex()`, `XmlXPath::MAX_PREDICATE_DEPTH`). What is
-  allowed stays at worst quadratic in a capped document (about half a second at the default cap): a cheap expression
-  on a large document is not guaranteed to finish before the deadline is checked, the cap is what bounds it.
+  allowed costs at worst the square of the node count, or the node count times the text bytes (a string value holds
+  at most the whole text): under a second at the default caps (measured up to 0.7 s). The deadline is checked before
+  and after the native call, not during it: the caps are what bound it.
 - **JSON Schema steps (audit ZIC-1).** Every object member, `patternProperties` test and `enum` candidate now counts
   against `JsonSchemaCheck::MAX_STEPS` (with `uniqueItems` comparisons as before); `enum` normalises the value once.
 
@@ -146,7 +154,9 @@ Folds of audits ZIC and ZIH (1.27.0), released as a minor: no schema change, no 
   constructor; no other file reads a property named like a sender. Since audit ZIH-4 the sending primitives (the HTTP
   client types, `GuardedSoapClient`, `GuardedWsdlLoader`, `ResponseBodyReader`) are referenced only from an allow-list
   (`RequestExecutor`, `ScriptRequestSender` and the primitives themselves; none in the service config), and a string
-  `'execute'` / `'send'` (a callable) only where listed.
+  `'execute'` / `'send'` (a callable) only where listed; `\SoapClient` is referenced only by `GuardedSoapClient`, and
+  no `curl_*`, socket, stream-socket or URL-opening file function (`fopen`, `file_get_contents`, `file`, `readfile`,
+  `copy`, `get_headers`, …) is called in `src/`.
 
 ### Tests
 
@@ -155,7 +165,9 @@ Folds of audits ZIC and ZIH (1.27.0), released as a minor: no schema change, no 
   `max_concurrent_runs`; the run purge never waits for a live run writing its rows; the erasure and export of
   `started_by` are byte-exact.
 - **XPath on large documents (audit ZIH-1):** `/r/a[. = ../a]` (50 s on 32,000 nodes before) and the other allowed
-  quadratic expressions answer `too_large` at once above the cap and well under a second at it.
+  quadratic expressions answer `too_large` at once above the cap and well under a second at it; 20,000 namespace
+  declarations on the root (110 s for `count(//*/namespace::*)` before) and 2,000 x 2,000 (1 GB) are refused at load
+  in milliseconds; 2,499 elements x 830 bytes (`contains(.., …)` 4.8 s before) answer `too_large` at once.
 
 ## [1.27.0] - 2026-12-13
 

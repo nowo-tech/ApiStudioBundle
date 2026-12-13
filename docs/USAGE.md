@@ -737,8 +737,9 @@ is bounded and never fetches anything: XML with a DOCTYPE is refused, no entity 
 draft 2020-12 subset with local `#` references only (a remote `$ref` is refused, `format` is an annotation); bodies
 over 2 MiB, more than 10,000 nodes or 100,000 schema steps stop with an error code. Since 1.28.0 the assertions of one
 response have a wall-clock budget (`runner.assertion_time_limit_ms`, default 2000 ms; past it: `too_complex`); XPath
-is not evaluated on an XML document of more than `runner.assertion_max_xml_nodes` nodes (default 5000: `too_large`),
-and costly expressions are refused (`following` / `preceding` axes, sibling axes outside a predicate, predicates nested
+is not evaluated on an XML document of more than `runner.assertion_max_xml_nodes` nodes (default 5000) or
+`runner.assertion_max_xml_bytes` bytes of text (default 256 KiB), nor with more than 64 namespace declarations in
+scope on an element (`too_large`), and costly expressions are refused (`namespace`, `following` / `preceding` axes, sibling axes outside a predicate, predicates nested
 deeper than 2, `|`, `ancestor` axes or absolute paths inside a predicate, more than one `..` / `parent::` / sibling /
 `//` / `descendant::` step inside the predicates, or any with nested predicates). Results carry masked excerpts only.
 

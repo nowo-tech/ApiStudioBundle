@@ -123,6 +123,7 @@ nowo_api_studio:
         max_run_seconds: 25         # null (default) = no limit
         assertion_time_limit_ms: 2000
         assertion_max_xml_nodes: 5000  # largest XML document an XPath assertion is evaluated on
+        assertion_max_xml_bytes: 262144  # its text, attribute, comment and PI values, in bytes
 ```
 
 **Assertions that may now answer differently (security bounds, audits ZIC-1 and ZIH-1/2).** Check your saved XPath
@@ -130,7 +131,10 @@ assertions:
 
 - an XPath assertion on an XML response of more than `runner.assertion_max_xml_nodes` nodes (default 5000: elements,
   text nodes, comments and attributes) answers `too_large`; raise the cap if your responses are larger (the cost of a
-  quadratic expression grows with its square);
+  quadratic expression grows with its square); the same when its text, attribute, comment and processing-instruction
+  values exceed `runner.assertion_max_xml_bytes` (default 256 KiB), or when an element has more than 64 namespace
+  declarations in scope;
+- the `namespace` axis (`namespace::*`) is refused in expressions;
 - refused when saved, and answering `too_complex` when evaluated: the `following` / `preceding` axes anywhere; the
   `following-sibling` / `preceding-sibling` axes outside a predicate (`//a[following-sibling::b]` is fine,
   `//a/following-sibling::b` is not); predicates nested deeper than 2; inside a predicate the union `|`, the
