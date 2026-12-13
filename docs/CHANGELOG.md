@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.27.0] - 2026-12-13](#1270---2026-12-13)
 - [[1.26.0] - 2026-12-02](#1260---2026-12-02)
 - [[1.25.0] - 2026-11-27](#1250---2026-11-27)
 - [[1.24.0] - 2026-11-26](#1240---2026-11-26)
@@ -80,6 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-13
+
 ### Added
 
 - **Test cases and collection runs (1.27.0, spec 004, Beacon spec 186 block C §2).** Off by default
@@ -138,6 +141,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchecked with a `notice`. Without such a listener (or without a dispatcher) nothing changes. A PSR-14 dispatcher
   that cannot tell its listeners counts as wired.
 - The JSON personal-data export gains the `runs_started` key (empty when the runner was never enabled).
+
+[1.27.0]: https://github.com/nowo-tech/ApiStudioBundle/releases/tag/v1.27.0
 
 ## [1.26.0] - 2026-12-02
 
