@@ -90,7 +90,7 @@ final class PersonalDataKernelTest extends TestCase
 
         self::assertSame(['u:bob@example.test'], $connection->fetchFirstColumn('SELECT executed_by FROM api_studio_request_history'));
         self::assertSame([null], $connection->fetchFirstColumn('SELECT created_by FROM api_studio_folder'));
-        self::assertSame(['history' => [], 'folders_created' => []], $this->exportProvider()->export(new InMemoryUser('ana@example.test', null)));
+        self::assertSame(['history' => [], 'folders_created' => [], 'runs_started' => []], $this->exportProvider()->export(new InMemoryUser('ana@example.test', null)));
         if ($dedicated) {
             $host = $this->registry()->getManager('default');
             self::assertInstanceOf(EntityManagerInterface::class, $host);

@@ -166,9 +166,11 @@ final class ProcessScriptRunnerTest extends TestCase
         $checks           = new LimitCheckRecorder();
         $checks->denyCall = 2;
         $dispatcher->addListener(ApiRequestRunCheckEvent::class, $checks);
-        $sent   = 0;
-        $sender = new ScriptRequestSender(new MockHttpClient(static function () use (&$sent): MockResponse {
-            ++$sent;
+        $sent = new class {
+            public int $count = 0;
+        };
+        $sender = new ScriptRequestSender(new MockHttpClient(static function () use ($sent): MockResponse {
+            ++$sent->count;
 
             return new MockResponse('{}', ['http_code' => 201]);
         }), new ExecutionUrlValidator([]));
@@ -180,27 +182,41 @@ final class ProcessScriptRunnerTest extends TestCase
         $result = $runner->run(new ScriptRunRequest($base->scripts, $base->variables, $base->body, $base->headers, $base->queryParams, globals: $base->globals, collectionVariables: $base->collectionVariables, runTests: true, limits: $base->limits, target: $target));
 
         self::assertSame(['code 201', 'error pm.sendRequest: The request was not sent: a limit of the account was reached.', 'error pm.sendRequest: request budget exhausted.'], $result->logs);
-        self::assertSame(1, $sent);
+        self::assertSame(1, $sent->count);
         self::assertSame(2, $checks->count());
         $first = $checks->runCheck(0);
         self::assertSame([9, 5, 42, 'organization:org-1', 'u:runner', 'server_script'], [$first->endpointId, $first->serviceId, $first->workspaceId, $first->tenant->key(), $first->actorId, $first->source]);
-        $notices = static fn (): int => substr_count($logger->text(), 'without a ScriptRunRequest target');
+        $notices = static fn (): int => substr_count($logger->text(), 'skip ApiRequestRunCheckEvent');
         self::assertSame(0, $notices(), 'a run with a target logs nothing');
 
+        // 1.27.0 (Beacon Q-AS-1, fail closed): a listener is wired, so a run without a target is refused, not sent.
+        $refused    = 'error pm.sendRequest: The request was not sent: a limit of the account was reached.';
         $untargeted = $runner->run($base);
-        self::assertSame('code 201', $untargeted->logs[0]);
+        self::assertSame([$refused, $refused, $refused], $untargeted->logs);
+        self::assertSame(1, $sent->count, 'nothing of the run without a target was sent');
         self::assertSame(2, $checks->count(), 'a run without a target asks nothing');
-        // Audit ZHM-I1: said once per run (three pm.sendRequest calls), at notice level.
-        self::assertSame(1, $notices());
-        self::assertStringStartsWith(LogLevel::NOTICE . "\n", $logger->text());
+        $warnings = static fn (): int => substr_count($logger->text(), 'are refused because an ApiRequestRunCheckEvent listener is wired');
+        // Said once per run (three pm.sendRequest calls), at warning level, with the stable reason code.
+        self::assertSame(1, $warnings());
+        self::assertSame(0, $notices());
+        self::assertStringContainsString(ProcessScriptRunner::REASON_TARGET_MISSING, $logger->text());
+        self::assertStringStartsWith(LogLevel::WARNING . "\n", $logger->text());
 
         $runner->run($base);
-        self::assertSame(2, $notices(), 'once per run, not once per worker');
+        self::assertSame(2, $warnings(), 'once per run, not once per worker');
+
+        // A dispatcher without a run-check listener: unchanged (sent unchecked, a notice once per run).
+        $quiet    = new ProcessScriptRunner([PHP_BINARY, self::FIXTURE, 'send', ProcessScriptRunner::MEMORY_PLACEHOLDER, ProcessScriptRunner::RUNNER_PLACEHOLDER], '/bundle/runner/api-script-runner.js', $sender, limits: new ApiStudioLimitGuard(new EventDispatcher()), logger: $logger);
+        $unlisted = $quiet->run($base);
+        self::assertSame('code 201', $unlisted->logs[0]);
+        self::assertSame(2, $sent->count);
+        self::assertSame(1, $notices());
 
         // No event dispatcher: no check is asked at all, so nothing is said.
         $unwired = new ProcessScriptRunner([PHP_BINARY, self::FIXTURE, 'send', ProcessScriptRunner::MEMORY_PLACEHOLDER, ProcessScriptRunner::RUNNER_PLACEHOLDER], '/bundle/runner/api-script-runner.js', $sender, limits: new ApiStudioLimitGuard(), logger: $logger);
-        $unwired->run($base);
-        self::assertSame(2, $notices());
+        self::assertSame('code 201', $unwired->run($base)->logs[0]);
+        self::assertSame(1, $notices());
+        self::assertSame(2, $warnings());
     }
 
     public function testRunsDoNotAccumulateInAWorker(): void

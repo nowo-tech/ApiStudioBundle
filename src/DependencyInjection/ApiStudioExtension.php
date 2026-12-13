@@ -247,6 +247,7 @@ final class ApiStudioExtension extends Extension implements PrependExtensionInte
             'tenancy.enabled'                  => $config['tenancy']['enabled'],
             'scope.enabled'                    => $config['scope']['enabled'],
             'search_kit.enabled'               => $config['search_kit']['enabled'],
+            'runner.enabled'                   => $config['runner']['enabled'],
             'personal_data.enabled'            => $config['personal_data']['enabled'],
             'security.allow_unauthenticated'   => $security['allow_unauthenticated'],
             'execution_url_allowlist_required' => $config['execution_url_allowlist_required'],
@@ -355,6 +356,7 @@ final class ApiStudioExtension extends Extension implements PrependExtensionInte
         $this->registerConcurrency($container, $config['concurrency']);
         $this->registerPermissions($container, $config['security'], $config['history']);
         $this->registerFolders($container, $config['folders'], $config['security']);
+        $this->registerRunner($container, $config['runner']);
         $source = $config['secrets']['source'] ?? null;
         $container->getDefinition(HostSecretResolver::class)
             ->setArgument('$source', is_string($source) && $source !== '' ? new Reference($source) : null);
@@ -364,6 +366,22 @@ final class ApiStudioExtension extends Extension implements PrependExtensionInte
         $this->registerAccessPolicy($container, $config['security']);
         $this->registerSearch($container, $config['search_kit'], $config['enabled']);
         $this->registerPersonalData($container, $config['history'], $config['personal_data']['enabled'] === true);
+    }
+
+    /**
+     * 1.27.0 test cases and collection runs (spec 004): the parameters of the runner and the mapping switch of its
+     * tables ({@see TablePrefixSubscriber}). The pages, the command and the purge answer 404 / refuse when it is off.
+     *
+     * @param array{enabled: bool, max_requests_per_run: int, max_iterations: int, max_assertions_per_endpoint: int, retention_days: int} $runner
+     */
+    private function registerRunner(ContainerBuilder $container, array $runner): void
+    {
+        $container->setParameter(Configuration::ALIAS . '.runner.enabled', $runner['enabled']);
+        $container->setParameter(Configuration::ALIAS . '.runner.max_requests_per_run', $runner['max_requests_per_run']);
+        $container->setParameter(Configuration::ALIAS . '.runner.max_iterations', $runner['max_iterations']);
+        $container->setParameter(Configuration::ALIAS . '.runner.max_assertions_per_endpoint', $runner['max_assertions_per_endpoint']);
+        $container->setParameter(Configuration::ALIAS . '.runner.retention_days', $runner['retention_days']);
+        $container->getDefinition(TablePrefixSubscriber::class)->setArgument('$runner', $runner['enabled']);
     }
 
     /**

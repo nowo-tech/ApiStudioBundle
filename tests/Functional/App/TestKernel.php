@@ -13,6 +13,7 @@ use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use Twig\Extra\TwigExtraBundle\TwigExtraBundle;
@@ -100,6 +101,24 @@ final class TestKernel extends Kernel
         // Environment "folders_sandbox" (1.15): folders plus scripts.mode sandbox (workspace / folder scripts, frame).
         if ($this->environment === 'folders_sandbox') {
             $container->extension('nowo_api_studio', ['scripts' => ['mode' => 'sandbox']]);
+        }
+
+        // Environments "runner*" (1.27.0): assertions and collection runs on, small limits, outbound HTTP mocked
+        // (RunnerHttpResponses); "runner_folders" adds folders with the host folder checker.
+        if (str_starts_with($this->environment, 'runner')) {
+            $container->extension('nowo_api_studio', [
+                'runner' => ['enabled' => true, 'max_requests_per_run' => 6, 'max_iterations' => 3, 'max_assertions_per_endpoint' => 3, 'retention_days' => 30],
+            ]);
+            $container->services()->set('http_client', MockHttpClient::class)->factory([RunnerHttpResponses::class, 'client'])->public();
+        }
+        if ($this->environment === 'runner_folders') {
+            $container->extension('nowo_api_studio', [
+                // The smallest purge batch (10 rows): the run purge's batching is exercised with a few rows.
+                'history'  => ['purge_batch_size' => 10],
+                'folders'  => ['enabled' => true, 'max_depth' => 3],
+                'security' => ['folder_permission_checker' => TestFolderChecker::class],
+            ]);
+            $container->services()->set(TestFolderChecker::class)->public();
         }
     }
 

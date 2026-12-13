@@ -6,6 +6,7 @@ namespace Nowo\ApiStudioBundle\Tests\Functional\Scope;
 
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Nowo\ApiStudioBundle\ApiStudioBundle;
+use Nowo\ApiStudioBundle\Tests\Functional\App\RunnerHttpResponses;
 use Nowo\ApiStudioBundle\Tests\Functional\Tenancy\TestPermissionChecker;
 use Nowo\ApiStudioBundle\Tests\Functional\Tenancy\TestTenantResolver;
 use Nowo\FormKitBundle\NowoFormKitBundle;
@@ -15,6 +16,7 @@ use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use Twig\Extra\TwigExtraBundle\TwigExtraBundle;
@@ -121,6 +123,13 @@ final class ScopeTestKernel extends Kernel
         $services->set(TestScopeAccessChecker::class)->public();
         $services->set(TestScopeLabelProvider::class)->public();
         $services->set(TestScopeSecretSource::class);
+
+        // Environment "runner" (1.27.0): collection runs on with per-user history (the CLI's tenant / scope / access checks,
+        // the per-user run list), outbound HTTP mocked.
+        if ($this->environment === 'runner') {
+            $container->extension('nowo_api_studio', ['runner' => ['enabled' => true], 'history' => ['scope' => 'user']]);
+            $services->set('http_client', MockHttpClient::class)->factory([RunnerHttpResponses::class, 'client'])->public();
+        }
     }
 
     protected function configureRoutes(RoutingConfigurator $routes): void

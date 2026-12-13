@@ -81,7 +81,7 @@ final class ApiStudioUserKitBridgesTest extends TestCase
         $section = (new ApiStudioUserKitExportProvider($ports, $scope, $logger))->export(new InMemoryUser('ana', null));
 
         self::assertSame([], $ports->erased);
-        self::assertSame(['history' => [], 'folders_created' => []], $section);
+        self::assertSame(['history' => [], 'folders_created' => [], 'runs_started' => []], $section);
         self::assertCount(2, $logger->records);
         self::assertSame(['exception' => UnexpectedValueException::class], $logger->records[0]['context']);
         self::assertStringNotContainsString('has space', $logger->text());
@@ -101,7 +101,7 @@ final class ApiStudioUserKitBridgesTest extends TestCase
         $section = (new ApiStudioUserKitExportProvider($ports, new ApiStudioHistoryScope(), $logger))->export(new InMemoryUser('refused', null));
 
         self::assertSame(['u:refused', 'u:ana'], $ports->erased);
-        self::assertSame(['history' => [], 'folders_created' => []], $section);
+        self::assertSame(['history' => [], 'folders_created' => [], 'runs_started' => []], $section);
         self::assertCount(2, $logger->records);
         self::assertSame(['exception' => InvalidArgumentException::class], $logger->records[1]['context']);
         self::assertStringNotContainsString('refused', $logger->text());
@@ -124,9 +124,9 @@ final class ApiStudioUserKitBridgesTest extends TestCase
         $section = $bridge->export(new InMemoryUser('ana@example.test', null));
 
         self::assertSame(['u:ana@example.test'], $ports->exported);
-        self::assertSame(['history' => [RecordingPersonalDataPorts::row(1)], 'folders_created' => []], $section);
+        self::assertSame(['history' => [RecordingPersonalDataPorts::row(1)], 'folders_created' => [], 'runs_started' => []], $section);
         self::assertSame('api_studio', $bridge->getSectionKey());
         self::assertTrue($bridge->supports(new stdClass()));
-        self::assertSame(['history' => [], 'folders_created' => []], $bridge->export(new stdClass()), 'no identifier, nothing to export');
+        self::assertSame(['history' => [], 'folders_created' => [], 'runs_started' => []], $bridge->export(new stdClass()), 'no identifier, nothing to export');
     }
 }

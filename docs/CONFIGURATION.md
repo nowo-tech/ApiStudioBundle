@@ -62,6 +62,12 @@ nowo_api_studio:
     folders:
         enabled: false           # 1.14: nested folders (migration)
         max_depth: 8
+    runner:                      # 1.27.0: test cases and collection runs (migration)
+        enabled: false
+        max_requests_per_run: 200   # endpoints x iterations; bigger runs are refused before anything is sent
+        max_iterations: 10
+        max_assertions_per_endpoint: 20
+        retention_days: 30       # nowo:api-studio:runs:purge deletes older runs (0 = keep forever)
     scripts:
         mode: inline             # inline (deprecated in 1.15) | sandbox (1.15) | disabled
         limits:
@@ -148,6 +154,11 @@ nowo_api_studio:
 | `search_kit.groups.workspaces` / `.services` / `.endpoints` | **Unreleased.** Each group on or off (default `true`). Workspaces and services match by name, endpoints by name, path and HTTP method. |
 | `folders.enabled` | **1.14.** Nested folders in each service: tree with drag & drop, auth and headers inherited from the folders, folder-aware Postman / OpenAPI import and OpenAPI export. Maps the `folder` table and `endpoint.folder_id` (a migration, see [UPGRADING](UPGRADING.md#to-1140)). Default `false`: the 1.13 schema, pages and importers. |
 | `folders.max_depth` | **1.14.** Deepest folder level (1–32, default `8`; a top-level folder has depth 1). Checked on create, move and import (deeper imported folders are merged into their deepest allowed parent). |
+| `runner.enabled` | **1.27.0.** Test cases (assertions on endpoints) and collection runs of a service or folder from the studio and `nowo:api-studio:run`. Maps the `assertion`, `run` and `run_result` tables (a migration, see [UPGRADING](UPGRADING.md#to-1270)). Default `false`: no table, the pages answer 404, the command refuses. See [USAGE](USAGE.md#test-cases-and-collection-runs-1270). |
+| `runner.max_requests_per_run` | **1.27.0.** Most requests one run sends (endpoints × iterations, 1–5000, default `200`); a bigger run is refused before anything is sent. Runs from the pages execute inside the HTTP request: keep it within your request time limit and use the command for long runs. |
+| `runner.max_iterations` | **1.27.0.** Most iterations of one run (1–1000, default `10`). |
+| `runner.max_assertions_per_endpoint` | **1.27.0.** Most assertions one endpoint holds (1–100, default `20`). |
+| `runner.retention_days` | **1.27.0.** Runs older than this many days (and their results) are deleted by `nowo:api-studio:runs:purge` (schedule it; batches of `history.purge_batch_size`). `0` = keep forever. Default `30`. |
 | `security.folder_permission_checker` | **1.14.** Service id implementing `ApiStudioFolderPermissionCheckerInterface` (with `folders.enabled`): folder-level sharing on top of the workspace decisions. It can only deny: hidden folders and their endpoints answer 404 and are left out of the tree, lists and exports; denied actions inside a visible folder answer 403. Null = folders follow their workspace. |
 | `secrets.encrypt` | Encrypt environment variables marked `secret` at rest with sodium (default `true`). |
 | `secrets.encryption_key` | Optional key material; defaults to `kernel.secret` when null. Changing it (or `kernel.secret`) makes the stored secrets unreadable: they fail closed (never sent or exported, shown as *Needs re-entry*). `nowo:api-studio:secrets:status` lists them. |

@@ -2,8 +2,8 @@
 
 **Feature Branch**: `004-test-cases-runner-cli`
 **Created**: 2026-11-16
-**Status**: Draft
-**Target version**: 1.16.0 (minor, additive)
+**Status**: Implemented in 1.27.0 (scope below; Beacon spec 186 block C §2)
+**Target version**: 1.27.0 (minor, additive; originally planned for 1.16.0)
 **Roadmap item**: 3 of 10
 **Depends on**: 002 (folders), 003 (server-side runner for scripts; declarative assertions do not need it)
 **Input**: "Declarative assertions: status, header, JSONPath, XPath for SOAP, JSON schema. Runs a folder or service and
@@ -89,3 +89,23 @@ newman and exits non-zero on failures. `api-studio:run` is an alias.
   expected (functional test).
 - **SC-002**: XPath evaluator rejects XXE payloads (unit test).
 - **SC-003**: Worker test: 500 runner executions in one kernel, flat memory, EM cleared after each run.
+
+## Delivered in 1.27.0
+
+Built as briefed by Beacon (block C §2, Q1 / Q3 / Q-AS-1); differences from the draft above:
+
+- Assertions belong to endpoints only (not to request examples). JSONPath, XPath and JSON Schema use the bundle's own
+  bounded evaluators (no new dependency: `opis/json-schema` / `softcreatr/jsonpath` are not used); JSON Schema is a
+  2020-12 subset with local `#` references only.
+- Runs execute synchronously (the run page request or the command), bounded by `runner.max_requests_per_run` and
+  `runner.max_iterations` before anything is sent; no progress polling, cancel, Messenger handler, data file, delay,
+  per-request timeout option or HTML reporter (JSON and JUnit only). No scheduled runs (spec 005).
+- Pre / post request scripts are not run by a collection run (only the assertions decide; documented in USAGE).
+- Every request asks `ApiRequestRunCheckEvent` with source `collection_run` at the console's point; a refusal stops the
+  run (status `denied`, code on the report). The dispatch stays in the callers (Q1): `RunCheckSendersTest` enumerates
+  them. The server runner fails closed without a target when a run-check listener is wired (Q-AS-1).
+- The CLI matches the workspace in exactly the given tenant and scope; `--as` asks the host permission checker
+  (`workspace.run`); the host folder checker is not asked there. The allow-list flag of acceptance 3 is not added: the
+  executor applies `execution_url_allowlist_required` as the console does.
+- With `history.scope: user`, a user without `history.view_all` sees only their own runs.
+- SC-003: `RunCommandsTest::testManyRunsInOneKernelKeepMemoryAndTheIdentityMapFlat` (120 runs, one kernel).

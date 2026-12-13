@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace Nowo\ApiStudioBundle\Controller;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Nowo\ApiStudioBundle\Assertion\AssertionResponse;
+use Nowo\ApiStudioBundle\Assertion\EndpointAssertions;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironment;
-use Nowo\ApiStudioBundle\Entity\ApiRequestHistory;
 use Nowo\ApiStudioBundle\Entity\ApiService;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
 use Nowo\ApiStudioBundle\Enum\ApiProtocol;
@@ -27,6 +28,7 @@ use Nowo\ApiStudioBundle\Security\ApiStudioAuthorization;
 use Nowo\ApiStudioBundle\Security\ApiStudioHistoryScope;
 use Nowo\ApiStudioBundle\Security\FolderAccess;
 use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
+use Nowo\ApiStudioBundle\Service\ExecutionRecorder;
 use Nowo\ApiStudioBundle\Service\FolderInheritanceResolver;
 use Nowo\ApiStudioBundle\Service\HistorySanitizer;
 use Nowo\ApiStudioBundle\Service\HostSecretResolver;
@@ -57,11 +59,6 @@ use function is_array;
 use function is_int;
 use function is_scalar;
 use function is_string;
-use function mb_substr;
-use function parse_url;
-use function strtolower;
-
-use const PHP_URL_HOST;
 
 #[Route(path: '/execute', name: 'nowo_api_studio_')]
 final class ApiExecuteController extends AbstractController
@@ -95,6 +92,8 @@ final class ApiExecuteController extends AbstractController
         private readonly ?FolderAccess $folderAccess = null,
         /** 1.26.0 (AS-LIMITS-1): ApiRequestRunCheckEvent before the request is sent; null = no check. */
         private readonly ?ApiStudioLimitGuard $limits = null,
+        /** 1.27.0 (spec 004): the endpoint's assertions on the answer; null = none evaluated. */
+        private readonly ?EndpointAssertions $assertions = null,
     ) {
     }
 
@@ -284,64 +283,38 @@ final class ApiExecuteController extends AbstractController
             $hostSecretOrigin,
         );
 
-        [$authNames, $secretValues] = self::historyRedactionHints($endpoint, $environment, $variableOverrides);
+        [$authNames, $secretValues] = ExecutionRecorder::redactionHints($endpoint, $environment, $variableOverrides);
         $secretValues               = [...$secretValues, ...$hostSecretValues];
-        // QE-A-M1 (1.12.4): transport errors quote the full request URL, secret query values and path segments included
-        // (stored and host secrets).
-        $errorMessage = $this->historySanitizer->maskValues($result->errorMessage, $secretValues);
+        // 1.27.0: history row and masking shared with the collection runner (ExecutionRecorder).
+        $recorded = (new ExecutionRecorder($this->historySanitizer, $this->entityManager))->record(
+            $endpoint,
+            $environment,
+            $result,
+            $authNames,
+            $secretValues,
+            $hostSecretValues,
+            $this->historyScope()->isPerUser() ? $this->historyScope()->actorId($this->authorization()->user()) : null,
+        );
 
-        $history = new ApiRequestHistory();
-        $history->setEndpoint($endpoint);
-        if ($this->historyScope()->isPerUser()) {
-            $history->setExecutedBy($this->historyScope()->actorId($this->authorization()->user()));
-        }
-        $history->setEnvironment($environment);
-        // request_url is VARCHAR(2048): truncate instead of losing the history row (and the response) to a DB error.
-        $history->setRequestUrl(mb_substr($this->historySanitizer->sanitizeUrl($result->requestUrl, $authNames, $secretValues), 0, 2048));
-        $history->setRequestMethod($result->requestMethod);
-        $history->setRequestHeaders($this->historySanitizer->sanitizeHeaders($result->requestHeaders, $authNames, $secretValues));
-        $history->setRequestBody($this->historySanitizer->sanitizeBody($result->requestBody, $secretValues));
-        $history->setResponseStatus($result->responseStatus);
-        // Upstreams may echo credentials (httpbin, error pages, token responses): mask the secret values there too.
-        $history->setResponseHeaders($this->historySanitizer->sanitizeHeaders($result->responseHeaders, [], $secretValues));
-        $history->setResponseBody($this->historySanitizer->sanitizeBody($result->responseBody, $secretValues));
-        $history->setDurationMs($result->durationMs);
-        $history->setSuccess($result->success);
-        $history->setErrorMessage($errorMessage);
-
-        $this->entityManager->persist($history);
-        $this->entityManager->flush();
-        $historyId = $history->getId();
-        $this->entityManager->detach($history);
-
-        // 1.12: ids and scalars only (no path, query, headers, bodies or variable values: they may carry secrets).
-        $host = parse_url($result->requestUrl, PHP_URL_HOST);
-        if (is_string($host) && $this->historySanitizer->maskValues($host, $hostSecretValues) !== $host) {
-            $host = null;
-        }
         $this->dispatchEvent(new ApiRequestExecutedEvent(
             endpointId: (int) $endpoint->getId(),
             serviceId: $service?->getId(),
             workspaceId: $service?->getWorkspace()?->getId(),
             environmentId: $environment?->getId(),
-            historyId: $historyId,
+            historyId: $recorded->historyId,
             method: $result->requestMethod,
-            host: is_string($host) && $host !== '' ? strtolower($host) : null,
+            host: $recorded->host,
             statusCode: $result->responseStatus,
             durationMs: $result->durationMs,
             success: $result->success,
             actorId: $this->currentActorId(),
         ));
 
-        // The browser never gets secret values back either (resolved Authorization header, echoed tokens).
-        $data                  = $result->toArray();
-        $data['error_message'] = $errorMessage;
-        if ($secretValues !== []) {
-            $data['request_url']      = $this->historySanitizer->sanitizeUrl($result->requestUrl, [], $secretValues);
-            $data['request_headers']  = $this->historySanitizer->sanitizeHeaders($result->requestHeaders, [], $secretValues);
-            $data['request_body']     = $this->historySanitizer->sanitizeBody($result->requestBody, $secretValues);
-            $data['response_headers'] = $this->historySanitizer->sanitizeHeaders($result->responseHeaders, [], $secretValues);
-            $data['response_body']    = $this->historySanitizer->sanitizeBody($result->responseBody, $secretValues);
+        $data = $recorded->data;
+        // 1.27.0 (spec 004): the endpoint's assertions, evaluated on the masked response (runner.enabled only).
+        $assertions = $this->assertions?->evaluateFor($endpoint, AssertionResponse::fromRecorded($result, $recorded), $secretValues);
+        if ($assertions !== null) {
+            $data['assertions'] = $assertions;
         }
 
         // Fail closed (secret that cannot be decrypted): nothing was sent; the console shows the error message.
@@ -469,44 +442,6 @@ final class ApiExecuteController extends AbstractController
             'environment_id' => $environment?->getId(),
             'variable_count' => count($variables),
         ]);
-    }
-
-    /**
-     * Header/query names carrying the service credential and the values of secret environment variables,
-     * so they can be redacted from the persisted history (URL, headers and body). A value sent in the payload
-     * for a secret variable is treated as secret too.
-     *
-     * @param array<string, string> $variableOverrides
-     *
-     * @return array{0: list<string>, 1: list<string>}
-     */
-    private static function historyRedactionHints(ApiEndpoint $endpoint, ?ApiEnvironment $environment, array $variableOverrides = []): array
-    {
-        $names   = [];
-        $service = $endpoint->getService();
-        $auth    = $service !== null ? FolderInheritanceResolver::auth($service, $endpoint) : null;
-        if ($auth !== null && $auth['type'] === AuthType::ApiKey) {
-            // Same default as RequestExecutor::applyApiKeyAuth(); the name is also redacted if it appears in the query.
-            $names[] = (string) ($auth['config']['header'] ?? 'X-Api-Key');
-        }
-
-        $secrets = [];
-        if ($environment instanceof ApiEnvironment) {
-            foreach ($environment->getVariables() as $variable) {
-                if (!$variable->isSecret()) {
-                    continue;
-                }
-                if ($variable->getValue() !== '') {
-                    $secrets[] = $variable->getValue();
-                }
-                $override = $variableOverrides[$variable->getVariableKey()] ?? '';
-                if ($override !== '') {
-                    $secrets[] = $override;
-                }
-            }
-        }
-
-        return [$names, $secrets];
     }
 
     private static function belongsToEndpointWorkspace(ApiEnvironment $environment, ApiEndpoint $endpoint): bool

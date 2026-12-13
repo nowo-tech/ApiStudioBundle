@@ -12,7 +12,7 @@ use Symfony\Contracts\EventDispatcher\Event;
  * Asked before the studio sends a request (1.26.0, AS-LIMITS-1), so a host enforces its plan limits (e.g. runs per
  * month) on every sender instead of a list of routes: the request console (`execute`), the browser `pm.sendRequest` of
  * sandboxed scripts (`script_send_request`) and the server script runner's `pm.sendRequest` (when the run carries a
- * {@see ScriptRunTarget}). Dispatched (by class name) after the request was authorised and validated, right before
+ * {@see ScriptRunTarget}) and, since 1.27.0, every request of a collection run (`collection_run`). Dispatched (by class name) after the request was authorised and validated, right before
  * anything is resolved or sent. {@see deny()} refuses the run: nothing is sent and no history row is written; the JSON
  * routes answer 403 `{error, code}` (`error`: the bundle's translated message, `code`: the reason), the server runner
  * hands the script an error. No listener: no limit.
@@ -34,6 +34,9 @@ final class ApiRequestRunCheckEvent extends Event
 
     /** `pm.sendRequest` of a script run by the server runner (`ProcessScriptRunner`). */
     public const SOURCE_SERVER_SCRIPT = 'server_script';
+
+    /** 1.27.0: a request of a collection run (studio run pages and `nowo:api-studio:run`), asked once per request. */
+    public const SOURCE_COLLECTION_RUN = 'collection_run';
 
     public function __construct(
         public readonly int $endpointId,

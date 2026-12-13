@@ -80,6 +80,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Test cases and collection runs (1.27.0, spec 004, Beacon spec 186 block C §2).** Off by default
+  (`nowo_api_studio.runner.enabled: false`: no table, no route answers, the 1.26 schema and behaviour).
+  - **Assertions** on an endpoint (`Entity\ApiAssertion`, pages *Endpoint → Assertions*, `workspace.edit`): status,
+    header, body, JSONPath, XPath (SOAP / XML; namespace prefixes bound from the document), JSON Schema (a bounded
+    draft 2020-12 subset: local `#` references only, no remote `$ref`, `format` an annotation) and response time, each
+    with its operators (equals / not equals / contains / not contains / matches / exists / not exists / less than /
+    greater than / count equals / valid; see [USAGE](USAGE.md#test-cases-and-collection-runs-1270)). Definitions are validated on save (expression, pattern, schema); at most
+    `runner.max_assertions_per_endpoint` per endpoint, counted under the endpoint row lock (two saves cannot pass it);
+    a stale edit answers 409. Evaluation is bounded: bodies above 2 MiB are not parsed, XML without DTD / external
+    entities / network (`LIBXML_NONET`, a DOCTYPE is refused), XPath and JSONPath at most 10,000 nodes, JSON Schema at
+    most 64 KiB, depth 128 and 100,000 steps, regular expressions length-capped with PCRE errors reported as
+    `invalid_pattern`. Each result carries masked excerpts only (`expected` / `actual`, 200 characters, every secret
+    value replaced) and a stable `error` code.
+  - The console's execute answer gains `assertions` (the endpoint's results; absent when it has none) and the console log
+    lists them (`✓` / `✗`).
+  - **Collection runs** of a service or one of its folders (pages *Service → Run* and *Workspace → Runs*,
+    `workspace.run` to start, `workspace.view` to read): every enabled endpoint in tree order, 1 to
+    `runner.max_iterations` iterations, optional environment and *stop at the first failure*. Each request goes through
+    the console's path (`RequestExecutor`: URL allowlist, SSRF guard, no redirect, size cap; host secrets resolved per
+    request, bound to the service origin) and is recorded in the request history with the actor and secrets masked.
+    The host's `ApiRequestRunCheckEvent` is asked before each request with the new source `collection_run`, at the
+    console's point (after validation, before secret resolution); a refusal stops the run (`denied`, the listener's
+    code shown on the report, the remaining requests not sent). A run over `runner.max_requests_per_run` (endpoints ×
+    iterations) is refused before anything is sent. With a host folder checker, a hidden folder's requests are left
+    out and a folder the user may not run is reported `skipped`. Reports: page, JSON (`report.json`) and JUnit XML
+    (`report.xml`). Runs and results are stored (`Entity\ApiRun`, `Entity\ApiRunResult`); with `history.scope: user`
+    a user without `history.view_all` sees only their own runs.
+  - `nowo:api-studio:run <workspace-slug> --service=<id|slug> [--folder=<id>] [--environment=<id|slug>]
+    [--iterations=N] [--bail] [--reporter=cli|json|junit] [--output=<file>] [--tenant-type --tenant-id] [--scope]
+    [--as=<actor id>]`: the same runner, source `cli`; the workspace is matched in exactly the given tenant and scope;
+    `--as` asks the host permission checker (`workspace.run`) and records that actor. Exit codes 0 passed, 1 failed or
+    stopped by the run check, 2 refused before anything was sent.
+  - `nowo:api-studio:runs:purge [--dry-run] [--max-batches=N]`: deletes runs older than `runner.retention_days`
+    (default 30, 0 = keep) with their results, in short batches (`history.purge_batch_size`).
+  - `Event\ApiRunCompletedEvent`, once per finished run: ids, source, status and counts only (no names, URLs, bodies or
+    assertion values).
+  - Configuration `runner.enabled`, `runner.max_requests_per_run` (200), `runner.max_iterations` (10),
+    `runner.max_assertions_per_endpoint` (20), `runner.retention_days` (30). New tables `<prefix>assertion`,
+    `<prefix>run`, `<prefix>run_result` (see [UPGRADING](UPGRADING.md#to-1270)).
+  - GDPR ports: the erasure anonymises the runs an actor started (`started_by` = NULL, counts kept;
+    `ApiStudioErasureResult::$runsAnonymised`), the export lists them (`ApiStudioPersonalDataExport::$runs`, JSON key
+    `runs_started`).
+  - A unit test enumerates every class of `src/` that sends through `RequestExecutor::execute()` or
+    `ScriptRequestSender::send()` and fails when one does not ask `ApiStudioLimitGuard` first (Beacon Q1).
+  - `ApiStudioLimitGuard::hasRunCheckListeners()`.
+
+### Changed
+
+- **Server script runner: `pm.sendRequest` without a target fails closed when a run-check listener is wired (Beacon
+  Q-AS-1).** When the event dispatcher has a listener for `ApiRequestRunCheckEvent` and `ScriptRunRequest::$target` is
+  null, `ProcessScriptRunner` refuses every `pm.sendRequest` of that run with the same generic refusal as a denied run
+  check (`{error: 'pm.sendRequest: The request was not sent: a limit of the account was reached.', code:
+  'run_target_missing'}`) and logs one `warning` per run (context `reason: run_target_missing`), instead of sending it
+  unchecked with a `notice`. Without such a listener (or without a dispatcher) nothing changes. A PSR-14 dispatcher
+  that cannot tell its listeners counts as wired.
+- The JSON personal-data export gains the `runs_started` key (empty when the runner was never enabled).
+
 ## [1.26.0] - 2026-12-02
 
 ### Added

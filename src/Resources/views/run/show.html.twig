@@ -1,0 +1,68 @@
+{#
+  Collection run report (1.27.0, spec 004 US2): UiKit show scaffold. Variable: page (View\ShowPage from
+  ApiStudioPageFactory::runShow(): header "Run #id" / target with JSON and JUnit XML downloads; details section with
+  the counts). Also: results (list of ApiRunResult in run order: request, outcome, status, time, assertion results
+  with masked excerpts). A denied run shows the generic limit message and the listener code (as the console).
+  Blocks filled: nowo_ui_styles, nowo_ui_show_after (results table).
+#}
+{% extends '@NowoUiKit/page/show.html.twig' %}
+{% trans_default_domain 'NowoApiStudioBundle' %}
+
+{% block nowo_ui_styles %}
+    {{ parent() }}
+    {{ include('@NowoApiStudioBundle/_styles.html.twig') }}
+{% endblock %}
+
+{% block nowo_ui_show_after %}
+    {% set _b = page.bundle %}
+    {% set _badges = {passed: 'badge_success', failed: 'badge_danger', denied: 'badge_warning', skipped: 'badge_neutral'} %}
+    <section class="{{ nowo_ui_class('card', _b) }}" data-testid="api-studio-run-results"{{ nowo_ui_attrs('card', _b) }}>
+        <header class="{{ nowo_ui_class('card_header', _b) }}"><h2 class="{{ nowo_ui_class('card_title', _b) }}">{{ 'run.results'|trans }}</h2></header>
+        <div class="{{ nowo_ui_class('card_body', _b) }}">
+            <div class="{{ nowo_ui_class('table_wrap', _b) }}">
+                <table class="{{ nowo_ui_class('table', _b) }}">
+                    <thead class="{{ nowo_ui_class('table_head', _b) }}">
+                        <tr>
+                            <th scope="col" class="{{ nowo_ui_class('table_head_cell', _b) }}">#</th>
+                            <th scope="col" class="{{ nowo_ui_class('table_head_cell', _b) }}">{{ 'run.field.request'|trans }}</th>
+                            <th scope="col" class="{{ nowo_ui_class('table_head_cell', _b) }}">{{ 'run.field.outcome'|trans }}</th>
+                            <th scope="col" class="{{ nowo_ui_class('table_head_cell', _b) }}">{{ 'run.field.response_status'|trans }}</th>
+                            <th scope="col" class="{{ nowo_ui_class('table_head_cell', _b) }}">{{ 'run.field.duration'|trans }}</th>
+                            <th scope="col" class="{{ nowo_ui_class('table_head_cell', _b) }}">{{ 'run.field.assertions'|trans }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for result in results %}
+                        <tr class="{{ nowo_ui_class('table_row', _b) }}" data-testid="api-studio-run-result">
+                            <td class="{{ nowo_ui_class('table_cell', _b) }}">{{ result.sequence }}{% if run.iterations > 1 %} <span class="{{ nowo_ui_class('muted', _b) }}">({{ 'run.iteration'|trans({'%n%': result.iteration}) }})</span>{% endif %}</td>
+                            <td class="{{ nowo_ui_class('table_cell', _b) }}"><code class="{{ nowo_ui_class('code', _b) }}">{{ result.method }}</code> {{ result.endpointName }}</td>
+                            <td class="{{ nowo_ui_class('table_cell', _b) }}"><span class="{{ nowo_ui_class(_badges[result.outcome] ?? 'badge_neutral', _b) }}">{{ ('run.outcome.' ~ result.outcome)|trans }}</span>{% if result.error %}<br><span class="{{ nowo_ui_class('muted', _b) }}">{{ result.error }}</span>{% endif %}</td>
+                            <td class="{{ nowo_ui_class('table_cell', _b) }}">{{ result.responseStatus ?? '—' }}</td>
+                            <td class="{{ nowo_ui_class('table_cell', _b) }}">{{ 'run.duration_ms'|trans({'%ms%': result.durationMs}) }}</td>
+                            <td class="{{ nowo_ui_class('table_cell', _b) }}">
+                                {% if result.assertions is empty %}<span class="{{ nowo_ui_class('muted', _b) }}">—</span>{% else %}
+                                <ul class="api-studio-assertion-results">
+                                    {% for a in result.assertions %}
+                                        <li data-passed="{{ a.passed ? '1' : '0' }}">
+                                            <span class="{{ nowo_ui_class(a.passed ? 'badge_success' : 'badge_danger', _b) }}">{{ (a.passed ? 'assertion.passed' : 'assertion.failed')|trans }}</span>
+                                            {{ ('assertion.type.' ~ a.type)|trans }}{% if a.target %} <code class="{{ nowo_ui_class('code', _b) }}">{{ a.target }}</code>{% endif %}
+                                            {{ ('assertion.operator.' ~ a.operator)|trans }}{% if a.expected is not null %} <code class="{{ nowo_ui_class('code', _b) }}">{{ a.expected }}</code>{% endif %}
+                                            {% if not a.passed %}
+                                                {% if a.error %}<span class="{{ nowo_ui_class('muted', _b) }}">— {{ ('assertion.message.' ~ a.error)|trans }}{% if a.detail %} ({{ a.detail }}){% endif %}</span>
+                                                {% elseif a.actual is not null %}<span class="{{ nowo_ui_class('muted', _b) }}">— {{ 'assertion.actual'|trans }} <code class="{{ nowo_ui_class('code', _b) }}">{{ a.actual }}</code></span>{% endif %}
+                                            {% endif %}
+                                        </li>
+                                    {% endfor %}
+                                </ul>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr class="{{ nowo_ui_class('table_row', _b) }}"><td colspan="6" class="{{ nowo_ui_class('table_cell_muted', _b) }}">{{ 'empty.run_results'|trans }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+{% endblock %}

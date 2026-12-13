@@ -1,0 +1,22 @@
+{#
+  Assertions of an endpoint (1.27.0, spec 004 US1): UiKit list scaffold. Variable: page (View\ListPage from
+  ApiStudioPageFactory::assertionIndex(): header section.assertions with New assertion and a back link to the
+  console; columns type, target, operator, expected, enabled; rows {id, type, target, operator, expected (null for a
+  JSON schema), enabled, edit}; row action Edit; EmptyState). Blocks filled: nowo_ui_styles, nowo_ui_list_row.
+#}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+{% trans_default_domain 'NowoApiStudioBundle' %}
+
+{% block nowo_ui_styles %}
+    {{ parent() }}
+    {{ include('@NowoApiStudioBundle/_styles.html.twig') }}
+{% endblock %}
+
+{% block nowo_ui_list_row %}
+    {% set _cell = nowo_ui_class('table_cell', page.bundle) %}
+    <td class="{{ _cell }}" data-label="{{ 'api_assertion_form.type.label'|trans }}" data-required="1">{% if row.edit %}<a href="{{ row.edit }}">{{ ('assertion.type.' ~ row.type)|trans }}</a>{% else %}{{ ('assertion.type.' ~ row.type)|trans }}{% endif %}</td>
+    <td class="{{ _cell }}" data-label="{{ 'api_assertion_form.target.label'|trans }}" data-nowo-ui-priority="2">{% if row.target is not null %}<code class="{{ nowo_ui_class('code', page.bundle) }}">{{ row.target }}</code>{% endif %}</td>
+    <td class="{{ _cell }}" data-label="{{ 'api_assertion_form.operator.label'|trans }}">{{ ('assertion.operator.' ~ row.operator)|trans }}</td>
+    <td class="{{ _cell }}" data-label="{{ 'api_assertion_form.expected.label'|trans }}" data-nowo-ui-priority="2">{% if row.expected is not null %}<code class="{{ nowo_ui_class('code', page.bundle) }}">{{ row.expected|u.truncate(80, '…') }}</code>{% endif %}</td>
+    <td class="{{ _cell }}" data-label="{{ 'api_assertion_form.enabled.label'|trans }}" data-nowo-ui-priority="3">{{ (row.enabled ? 'common.yes' : 'common.no')|trans }}</td>
+{% endblock %}

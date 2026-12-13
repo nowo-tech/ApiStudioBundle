@@ -13,6 +13,7 @@ use InvalidArgumentException;
 use Nowo\ApiStudioBundle\Doctrine\ApiStudioEntityManagerResolver;
 use Nowo\ApiStudioBundle\Entity\ApiFolder;
 use Nowo\ApiStudioBundle\Entity\ApiRequestHistory;
+use Nowo\ApiStudioBundle\Entity\ApiRun;
 use Nowo\ApiStudioBundle\Service\HistorySanitizer;
 use Psr\Log\LoggerInterface;
 
@@ -92,9 +93,19 @@ final readonly class DoctrineApiStudioPersonalData implements ApiStudioPersonalD
             }
         }
 
-        $this->logger?->info('Api Studio: personal data erased.', ['history_rows' => $deleted, 'folders_anonymised' => $anonymised]);
+        // 1.27.0: collection runs keep their counts; only the actor goes (their history rows went above).
+        $runsAnonymised = 0;
+        $runs           = $this->runTable($manager);
+        if ($runs !== null) {
+            $update = sprintf('UPDATE %s SET started_by = NULL WHERE id = ?', $runs);
+            foreach ($this->actorPages($connection, $runs, 'started_by', $actorId, ['id']) as $rows) {
+                $runsAnonymised += $writer->write(static fn (): int => BatchWriter::eachId($connection, $update, self::ids($rows)));
+            }
+        }
 
-        return new ApiStudioErasureResult($deleted, $anonymised);
+        $this->logger?->info('Api Studio: personal data erased.', ['history_rows' => $deleted, 'folders_anonymised' => $anonymised, 'runs_anonymised' => $runsAnonymised]);
+
+        return new ApiStudioErasureResult($deleted, $anonymised, $runsAnonymised);
     }
 
     public function export(string $actorId): ApiStudioPersonalDataExport
@@ -140,9 +151,28 @@ final readonly class DoctrineApiStudioPersonalData implements ApiStudioPersonalD
             }
         }
 
-        $this->logger?->info('Api Studio: personal data exported.', ['history_rows' => count($history), 'folders' => count($folders)]);
+        $runs  = [];
+        $table = $this->runTable($manager);
+        if ($table !== null) {
+            foreach ($this->actorPages($connection, $table, 'started_by', $actorId, ['id', 'workspace_id', 'target_name', 'source', 'status', 'request_count', 'started_at']) as $rows) {
+                foreach ($rows as $row) {
+                    $startedAt = $dates->convertToPHPValue($row['started_at'], $platform);
+                    $runs[]    = [
+                        'id'           => self::int($row['id']),
+                        'workspace_id' => self::int($row['workspace_id']),
+                        'target'       => self::string($row['target_name']),
+                        'source'       => self::string($row['source']),
+                        'status'       => self::string($row['status']),
+                        'requests'     => self::int($row['request_count']),
+                        'started_at'   => $startedAt instanceof DateTimeInterface ? $startedAt->format(DATE_ATOM) : '',
+                    ];
+                }
+            }
+        }
 
-        return new ApiStudioPersonalDataExport($history, $folders);
+        $this->logger?->info('Api Studio: personal data exported.', ['history_rows' => count($history), 'folders' => count($folders), 'runs' => count($runs)]);
+
+        return new ApiStudioPersonalDataExport($history, $folders, $runs);
     }
 
     /**
@@ -209,6 +239,22 @@ final readonly class DoctrineApiStudioPersonalData implements ApiStudioPersonalD
         }
 
         return ['table' => $table, 'versioned' => self::hasColumn($connection, $table, 'row_version')];
+    }
+
+    /**
+     * The collection run table (1.27.0; mapped with `runner.enabled`, or left by an earlier configuration).
+     */
+    private function runTable(EntityManagerInterface $manager): ?string
+    {
+        $metadata = $manager->getClassMetadata(ApiRun::class);
+        if (!$metadata->isMappedSuperclass) {
+            return $metadata->getTableName();
+        }
+
+        // Runner off: TablePrefixSubscriber skips the class, so the table name is built from the prefix.
+        $table = $this->tablePrefix . 'run';
+
+        return self::hasColumn($manager->getConnection(), $table, 'started_by') ? $table : null;
     }
 
     private static function hasColumn(Connection $connection, string $table, string $column): bool

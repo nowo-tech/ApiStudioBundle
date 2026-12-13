@@ -39,6 +39,14 @@ final class TranslationCatalogueTest extends TestCase
      */
     private const ALLOWED_IDENTICAL = [
         'de' => [
+            'api_assertion_form.operator.label',
+            'assertion.type.header',
+            'assertion.type.body',
+            'assertion.type.json_path',
+            'assertion.type.xpath',
+            'run.field.status',
+            'run.field.denied',
+            'run.duration_ms',
             'api_endpoint_form.name.label',
             'api_endpoint_form.slug.label',
             'api_environment_form.name.label',
@@ -64,6 +72,9 @@ final class TranslationCatalogueTest extends TestCase
             'title_suffix',
         ],
         'es' => [
+            'assertion.type.json_path',
+            'assertion.type.xpath',
+            'run.duration_ms',
             'api_endpoint_form.slug.label',
             'api_environment_form.slug.label',
             'api_service_form.slug.label',
@@ -86,6 +97,11 @@ final class TranslationCatalogueTest extends TestCase
             'title_suffix',
         ],
         'fr' => [
+            'section.assertions',
+            'assertion.type.json_path',
+            'assertion.type.xpath',
+            'run.field.assertions',
+            'run.duration_ms',
             'api_endpoint_form.slug.label',
             'api_environment_form.slug.label',
             'api_environment_variable_form.description.label',
@@ -117,6 +133,9 @@ final class TranslationCatalogueTest extends TestCase
             'title_suffix',
         ],
         'it' => [
+            'assertion.type.json_path',
+            'assertion.type.xpath',
+            'run.duration_ms',
             'api_endpoint_form.slug.label',
             'api_environment_form.slug.label',
             'api_service_form.slug.label',
@@ -135,6 +154,15 @@ final class TranslationCatalogueTest extends TestCase
             'title_suffix',
         ],
         'nl' => [
+            'page.run',
+            'section.runs',
+            'api_assertion_form.operator.label',
+            'assertion.type.header',
+            'assertion.type.body',
+            'assertion.type.json_path',
+            'assertion.type.xpath',
+            'run.field.status',
+            'run.duration_ms',
             'api_endpoint_form.slug.label',
             'api_environment_form.slug.label',
             'api_service_form.protocol.label',
@@ -160,6 +188,9 @@ final class TranslationCatalogueTest extends TestCase
             'title_suffix',
         ],
         'pt' => [
+            'assertion.type.json_path',
+            'assertion.type.xpath',
+            'run.duration_ms',
             'api_endpoint_form.slug.label',
             'api_environment_form.slug.label',
             'api_service_form.slug.label',
@@ -191,6 +222,8 @@ final class TranslationCatalogueTest extends TestCase
             'tester.body_format',
         ],
         'pt' => [
+            'api_assertion_form.expected.label',
+            'assertion.type.status',
             'import.openapi.service_short',
             'import.openapi.title',
             'import.postman.service_short',

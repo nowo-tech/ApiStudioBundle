@@ -11,6 +11,7 @@
 - [Feature gate and 404 policy (1.16)](#feature-gate-and-404-policy-116)
 - [Workspace scopes (1.17)](#workspace-scopes-117)
 - [Personal data, export and retention (1.24)](#personal-data-export-and-retention-124)
+- [Test cases and collection runs (1.27.0)](#test-cases-and-collection-runs-1270)
 - [Residual risks (accepted for REQ-SEC-004 Pass (good) / Low)](#residual-risks-accepted-for-req-sec-004-pass-good--low)
 - [AI security audit (REQ-SEC-004)](#ai-security-audit-req-sec-004)
 - [Release security checklist (12.4.1)](#release-security-checklist-1241)
@@ -279,6 +280,21 @@ relay and the server runner runs before the tag).
 | Logs | Erasure / export: counts only. Purge: cut-off, batch size, counts. A batch retry logs the attempt and the exception class. Never actor ids, URLs, folder names or SQL. |
 | Retention | `history.retention_days` (default 90; 0 = keep). The purge runs only when scheduled; it deletes by primary key, oldest first, in short transactions, refuses to run inside an open transaction. |
 | Residual | The URL is masked by parameter names and userinfo; a secret placed in a path segment or a non-secret-looking parameter name of an older row is exported as stored (it was masked at write time with the then known secret values). Rows stored while `history.scope` was `endpoint` carry no actor and cannot be attributed (they go with the retention). |
+
+## Test cases and collection runs (1.27.0)
+
+| Item | Detail |
+| --- | --- |
+| Off by default | `runner.enabled: false`: no table, the assertion / run pages answer 404, the command refuses. |
+| Access | Assertions: `workspace.view` to list, `workspace.edit` to change (CSRF on every POST, 409 on a stale edit). Runs: `workspace.run` to start, `workspace.view` to read; ids are checked against the workspace / service / endpoint of the URL (404 otherwise). A host folder checker hides (404) or locks a folder: a hidden folder's requests are not part of a run, a folder without `workspace.run` is `skipped`. With `history.scope: user`, a user without `history.view_all` sees only the runs they started. |
+| Same path as the console | Every request of a run goes through `RequestExecutor` (URL allowlist, SSRF guard, no redirect, response size cap, timeout) and asks `ApiRequestRunCheckEvent` (`collection_run`) after validation and before any host secret is resolved; a refusal stops the run. `RunCheckSendersTest` fails when a class of `src/` sends through `RequestExecutor` / `ScriptRequestSender` without asking `ApiStudioLimitGuard` first. |
+| Server script runner (Q-AS-1) | With a run-check listener wired, `pm.sendRequest` of a run without `ScriptRunRequest::$target` is refused (generic message, code `run_target_missing`, one `warning` per run): no unchecked path when a host enforces limits. |
+| Secrets | Run results store masked excerpts only (assertion `expected` / `actual`, 200 characters, stored and host secret values replaced) and the error message masked like the history; the history rows are the console's (masked). Host secrets are resolved per request and bound to the service origin. Reports (page, JSON, JUnit) read the stored rows only. |
+| Evaluation bounds | XML: a DOCTYPE is refused before parsing, `LIBXML_NONET`, no entity loading, at most 10,000 nodes. JSON Schema: 64 KiB, depth 128, local `#` references only (no remote `$ref`, no fetch), 100,000 steps. JSONPath: no filter or script expressions, 10,000 nodes. Regular expressions: length-capped, PCRE errors reported as `invalid_pattern` (backtrack limit of PHP). Bodies over 2 MiB are not parsed. |
+| Run size | `runner.max_requests_per_run` (endpoints × iterations) and `runner.max_iterations` are checked before anything is written or sent. |
+| CLI | `nowo:api-studio:run` matches the workspace in exactly the given tenant and scope; `--as` asks the host permission checker (`workspace.run`) and records that actor; without it the run has no actor (operator), like the other commands. The host folder checker is not asked there (a user-level hook). |
+| Events and logs | `ApiRunCompletedEvent`: ids, status and counts only. Logs: run id, counts, the run check's reason; never URLs, bodies or assertion values. |
+| Personal data | `run.started_by` (opaque actor id): the GDPR erasure sets it to NULL (counts kept), the export lists the runs (`runs_started`: id, workspace id, target, source, status, request count, time). `runner.retention_days` (default 30) with `nowo:api-studio:runs:purge`. |
 
 ## Residual risks (accepted for REQ-SEC-004 Pass (good) / Low)
 

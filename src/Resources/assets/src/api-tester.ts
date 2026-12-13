@@ -25,6 +25,7 @@ import {
   type StoredScript,
 } from './lib/script-approval';
 import { DEFAULT_TIMEOUT_MS, MAX_SEND_BUDGET, MAX_SEND_REQUESTS, parseLevelScripts, parseScopes, runInSandbox, sandboxContext, type SandboxHttpResponse, type SandboxState, type SendTransport } from './lib/sandbox';
+import { assertionLines } from './lib/assertions';
 import { createBundleLogger } from './logger';
 
 declare const __API_STUDIO_BUILD_TIME__: string;
@@ -96,6 +97,8 @@ type ExecuteResponse = {
   error?: string;
   code?: string;
   message?: string;
+  /** 1.27.0: the endpoint's assertion results (masked; absent with the runner off). */
+  assertions?: unknown;
 };
 
 /** Response headers (already masked by the server) as a flat string map for `pm.response.headers` (1.15). */
@@ -1390,6 +1393,7 @@ document.addEventListener('DOMContentLoaded', () => {
       scriptCtx.runTests().forEach((t) => {
         appendScriptLog([`${t.ok ? '✓ ' : '✗ '}${t.name}${t.error ? `: ${t.error}` : ''}`]);
       });
+      appendScriptLog(assertionLines(data.assertions));
 
       applyVariableChanges(root, envId, scriptCtx);
 

@@ -13,13 +13,17 @@ use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
 use Doctrine\ORM\Events;
 use Doctrine\ORM\Mapping\ClassMetadata;
 use Doctrine\ORM\Mapping\ManyToManyOwningSideMapping;
+use Nowo\ApiStudioBundle\Entity\ApiAssertion;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironmentVariable;
 use Nowo\ApiStudioBundle\Entity\ApiFolder;
 use Nowo\ApiStudioBundle\Entity\ApiRequestHistory;
+use Nowo\ApiStudioBundle\Entity\ApiRun;
+use Nowo\ApiStudioBundle\Entity\ApiRunResult;
 use Nowo\ApiStudioBundle\Entity\ApiScriptVariable;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
 
+use function in_array;
 use function is_array;
 use function is_string;
 
@@ -38,6 +42,8 @@ final class TablePrefixSubscriber
         private readonly bool $folders = false,
         private readonly bool $scriptLevels = false,
         private readonly bool $scopes = false,
+        /** 1.27.0 `runner.enabled`: the assertion, run and run result tables. */
+        private readonly bool $runner = false,
     ) {
     }
 
@@ -68,6 +74,19 @@ final class TablePrefixSubscriber
             $this->mapFolderCreator($metadata, $event->getObjectManager()->getConnection());
             if ($this->scriptLevels) {
                 $this->mapScripts($metadata);
+            }
+        }
+        if (in_array($metadata->getName(), [ApiAssertion::class, ApiRun::class, ApiRunResult::class], true)) {
+            if (!$this->runner) {
+                // Runner off (1.27.0): no table, no association (the schema stays exactly 1.26's).
+                $metadata->isMappedSuperclass  = true;
+                $metadata->associationMappings = [];
+
+                return;
+            }
+            if ($metadata->getName() === ApiRun::class) {
+                // The actor id compares exactly (LQ rule), like the history's `executed_by`.
+                $this->mapBinaryCollation($metadata, 'startedBy', $event->getObjectManager()->getConnection());
             }
         }
         if ($metadata->getName() === ApiScriptVariable::class) {

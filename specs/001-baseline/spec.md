@@ -137,9 +137,26 @@ Areas introduced by releases after the baseline review; each requirement names t
   not checked (a `notice` once per run). Moves are not creates (they ask the move check only).
   A refused workspace import is a 422 page with the error flash, no redirect (Beacon Q1). Ids and scalars only. No listener: no limit. Audit ZHM folded.
 
+### Requirements added in 1.27.0 (test cases and collection runs, spec 004)
+
+- **FR-TEST-001..008** (spec [`004`](../004-test-cases-runner-cli/spec.md)) Behind `runner.enabled` (default off, the
+  1.26 schema): declarative assertions on endpoints (status, header, body, JSONPath, XPath, JSON Schema, response
+  time), validated on save, at most `runner.max_assertions_per_endpoint` (counted under the endpoint row lock),
+  evaluated on the masked answer of the console and of every run with bounded, fetch-free evaluators. Collection runs
+  of a service or folder (`workspace.run`; reports `workspace.view`, per user without `history.view_all`) through
+  `RequestExecutor`, each request asking `ApiRequestRunCheckEvent` (`collection_run`, a refusal stops the run) and
+  recorded in the history with its actor; runs bounded by `runner.max_requests_per_run` / `max_iterations` before
+  anything is sent; JSON and JUnit reports; `nowo:api-studio:run` (exact tenant / scope, `--as` checked by the host
+  permission checker, exit codes 0 / 1 / 2); `nowo:api-studio:runs:purge` (`runner.retention_days`);
+  `ApiRunCompletedEvent` (ids and counts). GDPR: runs anonymised by the erasure, listed by the export.
+- **FR-LIMIT-001** (1.27.0 amendment, Beacon Q-AS-1) The server runner refuses `pm.sendRequest` of a run without a
+  target when a run-check listener is wired (generic refusal, code `run_target_missing`, a `warning` once per run);
+  without one it keeps the 1.26 behaviour. A unit test enumerates every sender of `RequestExecutor::execute()` /
+  `ScriptRequestSender::send()` and fails when one skips `ApiStudioLimitGuard` (Beacon Q1).
+
 ## Success Criteria
 
-- **SC-001**: **316/316** production files under `src/` mapped in [`code-inventory.md`](code-inventory.md) (audited 2026-12-02, 1.26.0; `find src -type f ! -name '*.test.ts' | wc -l`).
+- **SC-001**: **356/356** production files under `src/` mapped in [`code-inventory.md`](code-inventory.md) (audited 2026-12-03, 1.27.0; `find src -type f ! -name '*.test.ts' | wc -l`).
 - **SC-002**: Config matches `Configuration.php` and [`docs/CONFIGURATION.md`](../../docs/CONFIGURATION.md).
 - **SC-003**: PHPUnit + PHPStan pass; PHP line coverage ≥ 99% of every `src/` class (CI gate, REQ-TEST-003); page contract test green; Playwright happy path in the demo.
 
