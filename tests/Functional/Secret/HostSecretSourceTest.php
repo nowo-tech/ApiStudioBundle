@@ -216,6 +216,8 @@ final class HostSecretSourceTest extends TestCase
         $ids = ['workspace' => (int) $workspace->getId(), 'service' => (int) $service->getId(), 'endpoint' => (int) $endpoint->getId(), 'environment' => (int) $env->getId()];
         $studio->clear();
 
+        self::assertNotNull($this->kernel);
+
         $client = new KernelBrowser($this->kernel);
         $client->disableReboot();
 

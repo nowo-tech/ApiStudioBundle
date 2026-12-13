@@ -93,6 +93,7 @@ final class WorkerSecretSourceTest extends TestCase
         // One browser (cookie jar: session + CSRF token) per user, on the same kept-alive kernel.
         $clients = [];
         foreach ($values as $user => $value) {
+            self::assertNotNull($this->kernel);
             $client = new KernelBrowser($this->kernel);
             $client->disableReboot();
             $crawler = $client->request('GET', sprintf('/orgs/acme/api-studio/workspaces/%d/services/%d/endpoints/%d', $ids[0], $ids[1], $ids[2]), [], [], ['HTTP_X_TEST_USER' => $user]);

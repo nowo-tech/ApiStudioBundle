@@ -88,6 +88,8 @@ final class RunnerHostTest extends TestCase
         $value           = 'hs-REDACTED-TEST-runner';
         $source->secrets = ['vault/payments-gateway' => $value];
 
+        self::assertNotNull($this->kernel);
+
         $client = new KernelBrowser($this->kernel);
         $client->disableReboot();
         $run = $this->runOnce($client, $manager, $ids);
