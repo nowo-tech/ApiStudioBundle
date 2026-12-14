@@ -32,6 +32,7 @@ final class AssertionDefinitionTest extends TestCase
         yield 'json path ok' => [AssertionType::JsonPath, '$.items[0]', AssertionOperator::CountEquals, '1', null];
         yield 'xpath' => [AssertionType::XPath, '//[', AssertionOperator::Exists, null, 'assertion.error.xpath'];
         yield 'xpath ok' => [AssertionType::XPath, '//soap:Body', AssertionOperator::Exists, null, null];
+        yield 'xpath too costly' => [AssertionType::XPath, '//a[following::b]', AssertionOperator::Exists, null, 'assertion.error.xpath_complex'];
         yield 'schema ok' => [AssertionType::JsonSchema, null, AssertionOperator::Valid, '{"type":"object"}', null];
         yield 'schema missing' => [AssertionType::JsonSchema, null, AssertionOperator::Valid, null, 'assertion.error.schema_invalid'];
         yield 'schema remote ref' => [AssertionType::JsonSchema, null, AssertionOperator::Valid, '{"$ref":"https://x.test/s"}', 'assertion.error.schema_ref'];

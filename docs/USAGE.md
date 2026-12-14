@@ -735,7 +735,13 @@ the console (the execute JSON gains `assertions`, the console log lists `✓` / 
 Definitions are checked on save (expression, pattern, schema); at most `runner.max_assertions_per_endpoint`. Evaluation
 is bounded and never fetches anything: XML with a DOCTYPE is refused, no entity or network access; JSON Schema is a
 draft 2020-12 subset with local `#` references only (a remote `$ref` is refused, `format` is an annotation); bodies
-over 2 MiB, more than 10,000 nodes or 100,000 schema steps stop with an error code. Results carry masked excerpts only.
+over 2 MiB, more than 10,000 nodes or 100,000 schema steps stop with an error code. Since 1.28.0 the assertions of one
+response have a wall-clock budget (`runner.assertion_time_limit_ms`, default 2000 ms; past it: `too_complex`); XPath
+is not evaluated on an XML document of more than `runner.assertion_max_xml_nodes` nodes (default 5000) or
+`runner.assertion_max_xml_bytes` bytes of text (default 256 KiB), nor with more than 64 namespace declarations in
+scope on an element or a namespace URI longer than 2 KiB (`too_large`), and costly expressions are refused (`namespace`, `following` / `preceding` axes, sibling axes outside a predicate, predicates nested
+deeper than 2, `|`, `ancestor` axes or absolute paths inside a predicate, more than one `..` / `parent::` / sibling /
+`//` / `descendant::` step inside the predicates, or any with nested predicates). Results carry masked excerpts only.
 
 **Runs.** *Service → Run* (`workspace.run`) runs every enabled endpoint of the service or of one folder, in tree order,
 1 to `runner.max_iterations` times, with an optional environment and *stop at the first failure*. A request with
@@ -745,7 +751,10 @@ path (allowlist, SSRF guard, no redirect, size cap, host secrets per request), i
 its actor, and asks the host's `ApiRequestRunCheckEvent` (`collection_run`) first. *Workspace → Runs* lists the runs
 (per user with `history.scope: user` and no `history.view_all`); a run page offers `report.json` and `report.xml`
 (JUnit). Runs from the pages execute inside the HTTP request: keep `runner.max_requests_per_run` (endpoints ×
-iterations) within your request time limit and use the command for long runs.
+iterations) within your request time limit and use the command for long runs. Optional (1.28.0, off by default):
+`runner.max_concurrent_runs` refuses a start while the actor already has that many runs running in the workspace, and
+`runner.max_run_seconds` stops a run before its next request once the time is spent (status `failed`, code
+`time_limit`). A run interrupted by an error is finished `failed` with the code `aborted`.
 
 ```bash
 php bin/console nowo:api-studio:run payments --service=orders --environment=staging --iterations=2 \

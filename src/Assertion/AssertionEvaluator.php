@@ -41,10 +41,16 @@ use const JSON_UNESCAPED_UNICODE;
  * at most {@see self::EXCERPT_LENGTH} characters with every secret value masked (the JSON Schema itself is not
  * repeated), `error` a stable code when the assertion could not be evaluated (`no_response`, `header_missing`,
  * `no_match`, `not_json`, `not_xml`, `dtd_refused`, `too_large`, `too_many_nodes`, `invalid_expression`,
- * `invalid_pattern`, `not_number`, `schema_unavailable`, `schema_invalid`, `schema_ref`, `schema_mismatch`).
+ * `invalid_pattern`, `not_number`, `schema_invalid`, `schema_ref`, `schema_unsupported`, `schema_mismatch`,
+ * `schema_too_complex`, `too_complex`).
  *
- * Bodies above {@see self::MAX_PARSE_BYTES} are not parsed (`too_large`). Stateless (worker-safe): the parsed body is
- * held for one call only.
+ * Bodies above {@see self::MAX_PARSE_BYTES} are not parsed (`too_large`), XPath is not evaluated on a document of more
+ * than `runner.assertion_max_xml_nodes` nodes or `runner.assertion_max_xml_bytes` bytes, nor with more than
+ * {@see XmlXPath::MAX_NAMESPACES_IN_SCOPE} namespaces in scope on an element (`too_large`, 1.28.0). One call has a wall-clock budget of
+ * `runner.assertion_time_limit_ms` (1.28.0, audit ZIC-1, {@see EvaluationDeadline}): checked before each assertion
+ * and inside the JSON Schema, JSONPath and XPath loops; past it the assertion in progress and the ones left answer
+ * `too_complex` (`schema_too_complex` for a JSON Schema). Stateless (worker-safe): the parsed body and the deadline
+ * are held for one call only.
  */
 final readonly class AssertionEvaluator
 {
@@ -53,8 +59,17 @@ final readonly class AssertionEvaluator
     /** Largest body parsed for a body, JSONPath, XPath or JSON Schema assertion. */
     public const MAX_PARSE_BYTES = 2_097_152;
 
+    /** Default wall-clock budget of one evaluation (`runner.assertion_time_limit_ms`). */
+    public const DEFAULT_TIME_LIMIT_MS = 2_000;
+
     public function __construct(
         private HistorySanitizer $sanitizer = new HistorySanitizer(),
+        /** Wall-clock budget of one {@see self::evaluate()} call in milliseconds (1.28.0); 0 = none. */
+        private int $timeLimitMs = self::DEFAULT_TIME_LIMIT_MS,
+        /** Largest XML document an XPath assertion is evaluated on, in nodes (1.28.0, audit ZIH-1). */
+        private int $maxXmlNodes = XmlXPath::DEFAULT_MAX_DOCUMENT_NODES,
+        /** Most bytes of text, attribute, comment and PI values of an XML document an XPath assertion is evaluated on (1.28.0, audit ZIH-8). */
+        private int $maxXmlBytes = XmlXPath::DEFAULT_MAX_DOCUMENT_BYTES,
     ) {
     }
 
@@ -66,12 +81,15 @@ final readonly class AssertionEvaluator
      */
     public function evaluate(iterable $assertions, AssertionResponse $response, array $secretValues = []): array
     {
-        $parsed  = new ParsedBody($response->body);
-        $results = [];
+        $parsed   = new ParsedBody($response->body);
+        $deadline = EvaluationDeadline::in($this->timeLimitMs);
+        $results  = [];
         foreach ($assertions as $assertion) {
-            [$passed, $actual, $error, $detail] = $response->answered
-                ? $this->check($assertion, $response, $parsed)
-                : [false, null, 'no_response', null];
+            [$passed, $actual, $error, $detail] = match (true) {
+                !$response->answered => [false, null, 'no_response', null],
+                $deadline->expired() => [false, null, 'too_complex', null],
+                default              => $this->check($assertion, $response, $parsed, $deadline),
+            };
 
             $expected  = $assertion->getType() === AssertionType::JsonSchema ? null : $assertion->getExpected();
             $results[] = [
@@ -112,7 +130,7 @@ final readonly class AssertionEvaluator
     /**
      * @return array{0: bool, 1: string|null, 2: string|null, 3: string|null} passed, actual, error, detail
      */
-    private function check(ApiAssertion $assertion, AssertionResponse $response, ParsedBody $parsed): array
+    private function check(ApiAssertion $assertion, AssertionResponse $response, ParsedBody $parsed, EvaluationDeadline $deadline): array
     {
         $operator = $assertion->getOperator();
         $expected = $assertion->getExpected();
@@ -138,27 +156,29 @@ final readonly class AssertionEvaluator
                 if (strlen((string) $response->body) > self::MAX_PARSE_BYTES) {
                     return [false, null, 'too_large', null];
                 }
-                $failure = JsonSchemaCheck::validate((string) $expected, (string) $response->body);
+                $failure = JsonSchemaCheck::validate((string) $expected, (string) $response->body, $deadline);
 
                 return $failure === null ? [true, null, null, null] : [false, null, $failure[0], $failure[1]];
             case AssertionType::JsonPath:
-                return $this->jsonPath($operator, $target, $expected, $parsed);
+                return $this->jsonPath($operator, $target, $expected, $parsed, $deadline);
             default: // AssertionType::XPath
-                return $this->xpath($operator, $target, $expected, $parsed);
+                return $this->xpath($operator, $target, $expected, $parsed, $deadline);
         }
     }
 
     /**
      * @return array{0: bool, 1: string|null, 2: string|null, 3: string|null}
      */
-    private function jsonPath(AssertionOperator $operator, string $target, ?string $expected, ParsedBody $parsed): array
+    private function jsonPath(AssertionOperator $operator, string $target, ?string $expected, ParsedBody $parsed, EvaluationDeadline $deadline): array
     {
         $document = $parsed->json();
         if ($document instanceof ParseFailure) {
             return [false, null, $document->code, null];
         }
         try {
-            $values = JsonPath::select($document->value, $target);
+            $values = JsonPath::select($document->value, $target, $deadline);
+        } catch (EvaluationTooComplexException) {
+            return [false, null, 'too_complex', null];
         } catch (LengthException) {
             return [false, null, 'too_many_nodes', null];
         } catch (InvalidArgumentException) {
@@ -175,18 +195,22 @@ final readonly class AssertionEvaluator
     /**
      * @return array{0: bool, 1: string|null, 2: string|null, 3: string|null}
      */
-    private function xpath(AssertionOperator $operator, string $target, ?string $expected, ParsedBody $parsed): array
+    private function xpath(AssertionOperator $operator, string $target, ?string $expected, ParsedBody $parsed, EvaluationDeadline $deadline): array
     {
         $document = $parsed->xml();
         if ($document instanceof ParseFailure) {
             return [false, null, $document->code, null];
         }
         try {
-            $values = XmlXPath::evaluate($document, $target);
+            $values = XmlXPath::evaluate($document, $target, false, $deadline, $this->maxXmlNodes, $this->maxXmlBytes);
+        } catch (EvaluationTooComplexException) {
+            return [false, null, 'too_complex', null];
         } catch (LengthException) {
             return [false, null, 'too_many_nodes', null];
-        } catch (InvalidArgumentException) {
-            return [false, null, 'invalid_expression', null];
+        } catch (InvalidArgumentException $e) {
+            $code = $e->getMessage();
+
+            return [false, null, $code === 'too_complex' || $code === 'too_large' ? $code : 'invalid_expression', null];
         }
 
         return self::values($operator, $values, $expected, 'no_match');

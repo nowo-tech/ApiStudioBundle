@@ -260,7 +260,8 @@ final class ProcessScriptRunner implements ApiStudioScriptRunnerInterface
             try {
                 $this->limits->checkRequestRunFor($target, ApiRequestRunCheckEvent::SOURCE_SERVER_SCRIPT);
             } catch (ApiStudioLimitDeniedException $denied) {
-                return $reply + ['error' => 'pm.sendRequest: ' . $denied->getMessage()];
+                // 1.28.0 (audit ZIC-9): the run check's reason code, as the target-missing refusal carries.
+                return $reply + ['error' => 'pm.sendRequest: ' . $denied->getMessage(), 'code' => $denied->reason];
             }
         }
 

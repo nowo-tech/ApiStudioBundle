@@ -785,7 +785,9 @@ final readonly class ApiStudioPageFactory
                     new DetailItem(ApiStudioPages::label('run.field.passed'), $run->getPassedCount()),
                     new DetailItem(ApiStudioPages::label('run.field.failed'), $run->getFailedCount()),
                     new DetailItem(ApiStudioPages::label('run.field.assertions'), ApiStudioPages::label('run.assertions_counts', ['%passed%' => (string) $run->getAssertionsPassed(), '%failed%' => (string) $run->getAssertionsFailed()])),
-                    $run->getDeniedCode() !== null ? new DetailItem(ApiStudioPages::label('run.field.denied'), ApiStudioPages::label('run.denied', ['%code%' => $run->getDeniedCode()]), badge: 'danger', attributes: ['data-testid' => 'api-studio-run-denied']) : null,
+                    $run->getDeniedCode() !== null && $run->getStatus() === RunStatus::Denied ? new DetailItem(ApiStudioPages::label('run.field.denied'), ApiStudioPages::label('run.denied', ['%code%' => $run->getDeniedCode()]), badge: 'danger', attributes: ['data-testid' => 'api-studio-run-denied']) : null,
+                    // 1.28.0: a failed run stopped by runner.max_run_seconds (time_limit) or an exception (aborted).
+                    $run->getDeniedCode() !== null && $run->getStatus() !== RunStatus::Denied ? new DetailItem(ApiStudioPages::label('run.field.stopped'), ApiStudioPages::label('run.stopped.' . ($run->getDeniedCode() === 'time_limit' ? 'time_limit' : 'aborted')), badge: 'danger', attributes: ['data-testid' => 'api-studio-run-stopped']) : null,
                     new DetailItem(ApiStudioPages::label('run.field.started_at'), $run->getStartedAt()->format('Y-m-d H:i:s')),
                     new DetailItem(ApiStudioPages::label('run.field.finished_at'), $run->getFinishedAt()?->format('Y-m-d H:i:s')),
                 ]), 'api-studio-run-details'),

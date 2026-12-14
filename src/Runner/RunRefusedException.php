@@ -8,8 +8,9 @@ use RuntimeException;
 
 /**
  * A run refused before anything was sent or written (1.27.0): `{@see self::NOTHING_TO_RUN}`,
- * `{@see self::TOO_MANY_REQUESTS}`, `{@see self::TOO_MANY_ITERATIONS}`, `{@see self::ENVIRONMENT}` or
- * `{@see self::DISABLED}`. The reason is also the translation key suffix (`run.refused.<code>`).
+ * `{@see self::TOO_MANY_REQUESTS}`, `{@see self::TOO_MANY_ITERATIONS}`, `{@see self::ENVIRONMENT}`,
+ * `{@see self::DISABLED}` or (1.28.0) `{@see self::TOO_MANY_RUNNING}`. The reason is also the translation key suffix
+ * (`run.refused.<code>`).
  */
 final class RunRefusedException extends RuntimeException
 {
@@ -22,6 +23,9 @@ final class RunRefusedException extends RuntimeException
     public const ENVIRONMENT = 'environment';
 
     public const DISABLED = 'disabled';
+
+    /** 1.28.0: the actor already has `runner.max_concurrent_runs` runs running in the workspace. */
+    public const TOO_MANY_RUNNING = 'too_many_running';
 
     public function __construct(
         /** One of the constants. */

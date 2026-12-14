@@ -122,6 +122,43 @@ final class AssertionPagesTest extends RunnerTestCase
         $this->client->request('POST', $this->assertionsUrl(sprintf('/%d/delete', $id), $this->run['xml']), ['_token' => 'forged']);
     }
 
+    public function testAForgedCsrfTokenSavesNothing(): void
+    {
+        // Audit ZIC-6: create and edit need the form's CSRF token.
+        $crawler = $this->client->request('GET', $this->assertionsUrl('/new', $this->run['fail']));
+        $this->client->submit($crawler->filter('form[name="api_assertion_form"]')->form([
+            'api_assertion_form[type]'     => 'header',
+            'api_assertion_form[target]'   => 'X-Forged',
+            'api_assertion_form[operator]' => 'exists',
+            'api_assertion_form[_token]'   => 'forged',
+        ]));
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(0, $this->entityManager()->getRepository(ApiAssertion::class)->count(['target' => 'X-Forged']));
+
+        $id      = $this->assertionId('//s:Code');
+        $crawler = $this->client->request('GET', $this->assertionsUrl(sprintf('/%d/edit', $id), $this->run['xml']));
+        $this->client->submit($crawler->filter('form[name="api_assertion_form"]')->form([
+            'api_assertion_form[expected]' => '99',
+            'api_assertion_form[_token]'   => 'forged',
+        ]));
+        self::assertResponseStatusCodeSame(422);
+        $this->entityManager()->clear();
+        self::assertSame('7', $this->entityManager()->find(ApiAssertion::class, $id)?->getExpected());
+    }
+
+    public function testACostlyXPathIsAFormError(): void
+    {
+        // Audit ZIC-1: quadratic XPath is refused when saved.
+        $crawler = $this->client->request('GET', $this->assertionsUrl('/new', $this->run['fail']));
+        $this->client->submit($crawler->filter('form[name="api_assertion_form"]')->form([
+            'api_assertion_form[type]'     => 'xpath',
+            'api_assertion_form[target]'   => '//a[following::b]',
+            'api_assertion_form[operator]' => 'exists',
+        ]));
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString('This XPath is too costly to evaluate', (string) $this->client->getResponse()->getContent());
+    }
+
     public function testTheConsoleAnswerCarriesTheResults(): void
     {
         $crawler = $this->client->request('GET', $this->runsUrl(sprintf('/services/%d/endpoints/%d', $this->run['service'], $this->run['json'])));
