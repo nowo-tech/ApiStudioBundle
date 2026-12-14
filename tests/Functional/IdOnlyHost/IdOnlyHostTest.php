@@ -63,6 +63,8 @@ final class IdOnlyHostTest extends TestCase
         $grants->createTable();
         self::assertTrue($host->getMetadataFactory()->isTransient(ApiWorkspace::class), 'the bundle is not mapped on the host manager');
 
+        self::assertNotNull($this->kernel);
+
         $client = new KernelBrowser($this->kernel);
         $client->disableReboot();
         $client->setServerParameter('HTTP_X_TEST_USER', 'alice');

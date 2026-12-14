@@ -82,6 +82,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
+
+- Dev tooling: phpstan 2.4, phpstan-phpunit/symfony, extension-installer, rector, deptrac 4.7.3, vite 8.4.2, jsdom 31.2, @types/lodash 4.17.28; committed asset build rebuilt.
+
 ## [1.28.0] - 2026-12-13
 
 Folds of audits ZIC and ZIH (1.27.0), released as a minor: no schema change, no API break; behaviour changes listed
