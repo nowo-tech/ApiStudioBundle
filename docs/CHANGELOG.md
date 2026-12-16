@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.29.0] - 2026-12-16](#1290---2026-12-16)
 - [[1.28.0] - 2026-12-13](#1280---2026-12-13)
 - [[1.27.0] - 2026-12-13](#1270---2026-12-13)
 - [[1.26.0] - 2026-12-02](#1260---2026-12-02)
@@ -82,6 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.29.0] - 2026-12-16
+
 ### Added
 
 - **Import OpenAPI without a workspace** (route `nowo_api_studio_io_import_openapi_new`, `GET|POST
@@ -128,6 +131,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
 
 - Dev tooling: phpstan 2.4, phpstan-phpunit/symfony, extension-installer, rector, deptrac 4.7.3, vite 8.4.2, jsdom 31.2, @types/lodash 4.17.28; committed asset build rebuilt.
+
+[1.29.0]: https://github.com/nowo-tech/ApiStudioBundle/releases/tag/v1.29.0
 
 ## [1.28.0] - 2026-12-13
 
