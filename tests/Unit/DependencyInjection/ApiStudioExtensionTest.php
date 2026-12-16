@@ -11,6 +11,7 @@ use Nowo\ApiStudioBundle\Script\Runner\NullScriptRunner;
 use Nowo\ApiStudioBundle\Script\Runner\ProcessScriptRunner;
 use Nowo\ApiStudioBundle\Service\HostSecretResolver;
 use Nowo\ApiStudioBundle\Service\WorkspaceEnvironmentInitializer;
+use Nowo\ApiStudioBundle\Twig\ApiStudioExtension as ApiStudioTwigExtension;
 use Nowo\ApiStudioBundle\Ui\ApiStudioPages;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -96,6 +97,22 @@ final class ApiStudioExtensionTest extends TestCase
         $this->expectExceptionMessage('header_actions');
 
         (new ApiStudioExtension())->load([['ui' => ['header_actions' => 'toolbar']]], new ContainerBuilder());
+    }
+
+    public function testTheTreeFilterDefaultsToAutoAndAcceptsAlways(): void
+    {
+        $default = new ContainerBuilder();
+        (new ApiStudioExtension())->load([], $default);
+        self::assertSame('auto', $default->getParameter('nowo_api_studio.ui.tree_filter'));
+
+        $always = new ContainerBuilder();
+        (new ApiStudioExtension())->load([['ui' => ['tree_filter' => 'always']]], $always);
+        self::assertSame('always', $always->getParameter('nowo_api_studio.ui.tree_filter'));
+        self::assertSame('%nowo_api_studio.ui.tree_filter%', $always->getDefinition(ApiStudioTwigExtension::class)->getArgument('$treeFilter'));
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('tree_filter');
+        (new ApiStudioExtension())->load([['ui' => ['tree_filter' => 'never']]], new ContainerBuilder());
     }
 
     public function testLocalesRequirementReflectsConfiguredLocales(): void

@@ -11,7 +11,7 @@ page.edit_environment: Modifier l'environnement
 page.new_endpoint: Nouveau point de terminaison
 page.edit_endpoint: Modifier le point de terminaison
 nav.dashboard: Tableau de bord
-nav.workspaces: Espaces
+nav.workspaces: Espaces de travail
 nav.rail: Navigation principale
 nav.toggle: Basculer la navigation
 sidebar.endpoints: Points de terminaison
@@ -22,6 +22,7 @@ theme.toggle: Basculer le thème clair / sombre
 theme.light: Clair
 theme.dark: Sombre
 dashboard.projects: Projets
+dashboard.workspaces: Espaces de travail
 env.default: par défaut
 action.save: Enregistrer
 action.cancel: Annuler
@@ -77,10 +78,12 @@ variables.service_scope: Tous les points de terminaison de ce service héritent 
 variables.manage: Gérez les valeurs par environnement dans
 field.description: Description
 dashboard.subtitle: Gérez, documentez et testez vos API REST, SOAP et GraphQL.
-dashboard.stat.workspaces: Espaces
+dashboard.stat.workspaces: Espaces de travail
 dashboard.stat.services: Services
 dashboard.stat.endpoints: Points de terminaison
 dashboard.recent_workspaces: Espaces de travail
+dashboard.empty.intro: 'API Studio documente et teste des API : chaque espace de travail regroupe des services (REST, SOAP ou GraphQL), leurs points de terminaison et environnements, et une console pour envoyer des requêtes.'
+dashboard.empty.ask: 'Aucun espace de travail pour l''instant. Une personne autorisée à créer des espaces de travail ici peut créer le premier.'
 section.services: Services
 section.environments: Environnements
 section.endpoints: Points de terminaison
@@ -108,7 +111,7 @@ field.key: Clé
 field.value: Valeur
 field.secret: Secret
 field.variables: Variables
-action.new_workspace: Nouvel espace
+action.new_workspace: Nouvel espace de travail
 action.new_service: Nouveau service
 action.new_environment: Nouvel environnement
 action.new_endpoint: Nouveau point de terminaison
@@ -116,6 +119,7 @@ action.add: Ajouter
 action.edit: Modifier
 action.export: Exporter
 action.import: Importer
+action.import_openapi: 'Importer OpenAPI'
 action.delete: Supprimer
 action.close: Fermer
 action.view_all: Tout afficher
@@ -179,6 +183,8 @@ limit.workspace_move_denied: 'L’espace de travail n’a pas été déplacé : 
 import.openapi.title: Importer OpenAPI / Swagger
 import.openapi.service_title: Importer OpenAPI dans le service
 import.openapi.service_short: Importer OpenAPI
+import.openapi.new_title: 'Importer OpenAPI dans un nouvel espace de travail'
+import.openapi.new_help: 'Téléversez un document OpenAPI 3 ou Swagger 2 (JSON ou YAML) : un espace de travail portant son titre (info.title) est créé avec le service importé. Si l''import échoue, aucun espace de travail n''est créé.'
 import.postman.title: Importer une collection Postman
 import.postman.service_title: Importer Postman dans le service
 import.postman.service_short: Importer Postman

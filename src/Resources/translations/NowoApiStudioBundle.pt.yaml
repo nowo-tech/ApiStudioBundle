@@ -11,7 +11,7 @@ page.edit_environment: Editar ambiente
 page.new_endpoint: Novo endpoint
 page.edit_endpoint: Editar endpoint
 nav.dashboard: Painel
-nav.workspaces: Espaços
+nav.workspaces: Espaços de trabalho
 nav.rail: Navegação principal
 nav.toggle: Alternar navegação
 sidebar.endpoints: Endpoints
@@ -22,6 +22,7 @@ theme.toggle: Alternar tema claro / escuro
 theme.light: Claro
 theme.dark: Escuro
 dashboard.projects: Projetos
+dashboard.workspaces: Espaços de trabalho
 env.default: predefinido
 action.save: Guardar
 action.cancel: Cancelar
@@ -77,10 +78,12 @@ variables.service_scope: Todos os endpoints deste serviço herdam variáveis do 
 variables.manage: Gerir valores por ambiente em
 field.description: Descrição
 dashboard.subtitle: Gira, documente e teste as suas APIs REST, SOAP e GraphQL.
-dashboard.stat.workspaces: Espaços
+dashboard.stat.workspaces: Espaços de trabalho
 dashboard.stat.services: Serviços
 dashboard.stat.endpoints: Endpoints
 dashboard.recent_workspaces: Espaços de trabalho
+dashboard.empty.intro: 'O API Studio documenta e testa APIs: cada espaço de trabalho reúne serviços (REST, SOAP ou GraphQL), os seus endpoints e ambientes, e uma consola para enviar pedidos.'
+dashboard.empty.ask: 'Ainda não há espaços de trabalho. Quem puder criar espaços de trabalho aqui pode criar o primeiro.'
 section.services: Serviços
 section.environments: Ambientes
 section.endpoints: Endpoints
@@ -108,7 +111,7 @@ field.key: Chave
 field.value: Valor
 field.secret: Segredo
 field.variables: Variáveis
-action.new_workspace: Novo espaço
+action.new_workspace: Novo espaço de trabalho
 action.new_service: Novo serviço
 action.new_environment: Novo ambiente
 action.new_endpoint: Novo endpoint
@@ -116,6 +119,7 @@ action.add: Adicionar
 action.edit: Editar
 action.export: Exportar
 action.import: Importar
+action.import_openapi: 'Importar OpenAPI'
 action.delete: Eliminar
 action.close: Fechar
 action.view_all: Ver tudo
@@ -179,6 +183,8 @@ limit.workspace_move_denied: 'O espaço de trabalho não foi movido: foi atingid
 import.openapi.title: Importar OpenAPI / Swagger
 import.openapi.service_title: Importar OpenAPI para o serviço
 import.openapi.service_short: Importar OpenAPI
+import.openapi.new_title: 'Importar OpenAPI para um novo espaço de trabalho'
+import.openapi.new_help: 'Carregue um documento OpenAPI 3 ou Swagger 2 (JSON ou YAML): é criado um espaço de trabalho com o nome do seu título (info.title) e o serviço importado. Se a importação falhar, nenhum espaço de trabalho é criado.'
 import.postman.title: Importar coleção Postman
 import.postman.service_title: Importar Postman para o serviço
 import.postman.service_short: Importar Postman

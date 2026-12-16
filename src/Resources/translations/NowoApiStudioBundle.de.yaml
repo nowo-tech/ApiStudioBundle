@@ -22,6 +22,7 @@ theme.toggle: Helles / dunkles Theme umschalten
 theme.light: Hell
 theme.dark: Dunkel
 dashboard.projects: Projekte
+dashboard.workspaces: Arbeitsbereiche
 env.default: Standard
 action.save: Speichern
 action.cancel: Abbrechen
@@ -81,6 +82,8 @@ dashboard.stat.workspaces: Arbeitsbereiche
 dashboard.stat.services: Dienste
 dashboard.stat.endpoints: Endpunkte
 dashboard.recent_workspaces: Arbeitsbereiche
+dashboard.empty.intro: 'API Studio dokumentiert und testet APIs: Jeder Arbeitsbereich enthält Dienste (REST, SOAP oder GraphQL), ihre Endpunkte und Umgebungen sowie eine Konsole zum Senden von Anfragen.'
+dashboard.empty.ask: 'Es gibt noch keinen Arbeitsbereich. Wer hier Arbeitsbereiche anlegen darf, kann den ersten anlegen.'
 section.services: Dienste
 section.environments: Umgebungen
 section.endpoints: Endpunkte
@@ -116,6 +119,7 @@ action.add: Hinzufügen
 action.edit: Bearbeiten
 action.export: Exportieren
 action.import: Importieren
+action.import_openapi: 'OpenAPI importieren'
 action.delete: Löschen
 action.close: Schließen
 action.view_all: Alle anzeigen
@@ -179,6 +183,8 @@ limit.workspace_move_denied: 'Der Arbeitsbereich wurde nicht verschoben: Ein Lim
 import.openapi.title: OpenAPI / Swagger importieren
 import.openapi.service_title: OpenAPI in Dienst importieren
 import.openapi.service_short: OpenAPI importieren
+import.openapi.new_title: 'OpenAPI in einen neuen Arbeitsbereich importieren'
+import.openapi.new_help: 'Laden Sie ein OpenAPI-3- oder Swagger-2-Dokument (JSON oder YAML) hoch: Ein Arbeitsbereich mit seinem Titel (info.title) wird mit dem importierten Dienst angelegt. Schlägt der Import fehl, wird kein Arbeitsbereich angelegt.'
 import.postman.title: Postman-Sammlung importieren
 import.postman.service_title: Postman in Dienst importieren
 import.postman.service_short: Postman importieren

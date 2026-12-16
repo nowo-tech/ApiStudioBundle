@@ -3,7 +3,8 @@
   meant for overriding (templates/bundles/NowoApiStudioBundle/_sidebar_tree.html.twig).
   Variables: nav_active ({workspace, service, endpoint}: the open branch), bundle.
   The filter is a Symfony Form view rendered without a form element (client-side only: api-studio-shell.js reads
-  #as-tree-filter; REQ-TWIG-005). The locale switch (route nowo_api_studio_locale_switch) belongs to the host layout.
+  #as-tree-filter; REQ-TWIG-005). Since 1.29 it is rendered only while the tree lists an endpoint (ui.tree_filter: auto,
+  the default; `always` renders it on every page). The locale switch (route nowo_api_studio_locale_switch) belongs to the host layout.
   Workspace rows (AS-A11Y-1, 1.12.4): only the chevron <button data-tree-toggle> expands or collapses the group (it
   carries aria-expanded / aria-controls); the workspace link sits next to it, never inside an interactive element.
 #}
@@ -11,15 +12,18 @@
 {% set active_ws = nav_active.workspace|default(null) %}
 {% set active_svc = nav_active.service|default(null) %}
 {% set active_ep = nav_active.endpoint|default(null) %}
+{% set _tree = api_studio_nav_tree() %}
 <aside class="{{ nowo_ui_class('card', bundle) }} as-sidebar" id="as-sidebar"{{ nowo_ui_attrs('card', bundle) }}>
     <div class="as-sidebar-head">
         <h2 class="{{ nowo_ui_class('card_title', bundle) }}">{{ 'sidebar.endpoints'|trans({}, 'NowoApiStudioBundle') }}</h2>
-        {% set _tree_filter = api_studio_tree_filter_form() %}
-        {% form_theme _tree_filter 'form_div_layout.html.twig' %}
-        {{ form_widget(_tree_filter.search) }}
+        {% if api_studio_tree_filter_shown(_tree) %}
+            {% set _tree_filter = api_studio_tree_filter_form() %}
+            {% form_theme _tree_filter 'form_div_layout.html.twig' %}
+            {{ form_widget(_tree_filter.search) }}
+        {% endif %}
     </div>
     <nav class="as-sidebar-tree" id="as-nav-tree" aria-label="{{ 'sidebar.navigation'|trans({}, 'NowoApiStudioBundle') }}">
-        {% for ws in api_studio_nav_tree() %}
+        {% for ws in _tree %}
             <div class="as-tree-group{% if active_ws == ws.id %} is-open{% endif %}" data-tree-group>
                 <div class="as-tree-label{% if active_ws == ws.id %} is-active{% endif %}">
                     <button type="button"

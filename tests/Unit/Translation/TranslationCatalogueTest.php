@@ -222,6 +222,7 @@ final class TranslationCatalogueTest extends TestCase
             'tester.body_format',
         ],
         'pt' => [
+            'action.import_openapi',
             'api_assertion_form.expected.label',
             'assertion.type.status',
             'import.openapi.service_short',

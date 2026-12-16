@@ -2,8 +2,12 @@
   Dashboard (REQ-UI-003): UiKit dashboard scaffold. Variable: page (View\DashboardPage from
   ApiStudioPageFactory::dashboard(): header page.dashboard / dashboard.subtitle with New workspace; KPI tiles
   workspaces (link to the list), services, endpoints).
-  Also: workspaces (first ui.list_page_size workspaces), workspaceCount.
-  Blocks filled: nowo_ui_styles, nowo_ui_scripts, nowo_ui_dashboard_cards (workbench: API tree + projects card).
+  Also: workspaces (first ui.list_page_size workspaces), workspaceCount, emptyActions (1.29: list<View\Action>, the
+  create actions the viewer may use while there is no workspace: New workspace, Import OpenAPI).
+  Blocks filled: nowo_ui_styles, nowo_ui_scripts, nowo_ui_dashboard_cards (workbench: API tree + Workspaces card).
+  1.29 empty state (workspaceCount == 0): no KPI tiles (ApiStudioPageFactory::dashboard()), no workbench (tree,
+  filter); one Workspaces card instead — overridable block as_dashboard_empty — with dashboard.empty.intro and the
+  emptyActions in its header, or, without any, dashboard.empty.ask.
 #}
 {% extends '@NowoUiKit/page/dashboard.html.twig' %}
 {% trans_default_domain 'NowoApiStudioBundle' %}
@@ -20,31 +24,55 @@
 
 {% block nowo_ui_dashboard_cards %}
     {% set _b = page.bundle %}
-    {% embed '@NowoApiStudioBundle/_workbench.html.twig' with {bundle: _b} %}
-        {% block as_workbench_main %}
-            <section class="{{ nowo_ui_class('card', bundle) }}" data-testid="api-studio-projects"{{ nowo_ui_attrs('card', bundle) }}>
-                <header class="{{ nowo_ui_class('card_header', bundle) }}">
-                    <h2 class="{{ nowo_ui_class('card_title', bundle) }}">{{ 'dashboard.projects'|trans({}, 'NowoApiStudioBundle') }}</h2>
-                </header>
-                <div class="{{ nowo_ui_class('card_body', bundle) }}">
-                    {% if workspaces is empty %}
-                        {{ include(nowo_ui_partial('empty', bundle), {message: 'empty.workspaces'|trans({}, 'NowoApiStudioBundle'), bundle: bundle}, false) }}
-                    {% else %}
-                        <div class="as-project-grid">
-                            {% for workspace in workspaces %}
-                                <a href="{{ api_studio_path('nowo_api_studio_workspace_show', {id: workspace.id}) }}" class="as-project-card as-project-card--{{ loop.index0 % 5 }}">
-                                    <span class="as-project-icon" aria-hidden="true">⬡</span>
-                                    <h3>{{ workspace.name }}</h3>
-                                    <p>{{ workspace.slug }} · {{ workspace.services|length }} {{ 'section.services'|trans({}, 'NowoApiStudioBundle')|lower }}</p>
-                                </a>
+    {% if workspaceCount == 0 %}
+        {% block as_dashboard_empty %}
+            {% set _actions = emptyActions|default([]) %}
+            <section class="{{ nowo_ui_class('card', _b) }} as-dashboard-empty" data-testid="api-studio-empty"{{ nowo_ui_attrs('card', _b) }}>
+                <header class="{{ nowo_ui_class('card_header', _b) }} as-dashboard-empty__header">
+                    <h2 class="{{ nowo_ui_class('card_title', _b) }}">{{ 'dashboard.workspaces'|trans({}, 'NowoApiStudioBundle') }}</h2>
+                    {% if _actions is not empty %}
+                        <div class="as-dashboard-empty__actions" data-testid="api-studio-empty-actions">
+                            {% for _action in _actions %}
+                                {{ include(nowo_ui_partial('action', _b), {action: _action, context: 'toolbar', bundle: _b}, false) }}
                             {% endfor %}
                         </div>
-                        {% if workspaceCount > workspaces|length %}
-                            <p><a href="{{ api_studio_path('nowo_api_studio_workspace_index') }}">{{ 'action.view_all'|trans({}, 'NowoApiStudioBundle') }}</a></p>
-                        {% endif %}
+                    {% endif %}
+                </header>
+                <div class="{{ nowo_ui_class('card_body', _b) }}">
+                    <p class="as-dashboard-empty__intro">{{ 'dashboard.empty.intro'|trans({}, 'NowoApiStudioBundle') }}</p>
+                    {% if _actions is empty %}
+                        <p class="{{ nowo_ui_class('muted', _b) }} as-dashboard-empty__ask" data-testid="api-studio-empty-ask">{{ 'dashboard.empty.ask'|trans({}, 'NowoApiStudioBundle') }}</p>
                     {% endif %}
                 </div>
             </section>
         {% endblock %}
-    {% endembed %}
+    {% else %}
+        {% embed '@NowoApiStudioBundle/_workbench.html.twig' with {bundle: _b} %}
+            {% block as_workbench_main %}
+                <section class="{{ nowo_ui_class('card', bundle) }}" data-testid="api-studio-projects"{{ nowo_ui_attrs('card', bundle) }}>
+                    <header class="{{ nowo_ui_class('card_header', bundle) }}">
+                        <h2 class="{{ nowo_ui_class('card_title', bundle) }}">{{ 'dashboard.workspaces'|trans({}, 'NowoApiStudioBundle') }}</h2>
+                    </header>
+                    <div class="{{ nowo_ui_class('card_body', bundle) }}">
+                        {% if workspaces is empty %}
+                            {{ include(nowo_ui_partial('empty', bundle), {message: 'empty.workspaces'|trans({}, 'NowoApiStudioBundle'), bundle: bundle}, false) }}
+                        {% else %}
+                            <div class="as-project-grid">
+                                {% for workspace in workspaces %}
+                                    <a href="{{ api_studio_path('nowo_api_studio_workspace_show', {id: workspace.id}) }}" class="as-project-card as-project-card--{{ loop.index0 % 5 }}">
+                                        <span class="as-project-icon" aria-hidden="true">⬡</span>
+                                        <h3>{{ workspace.name }}</h3>
+                                        <p>{{ workspace.slug }} · {{ workspace.services|length }} {{ 'section.services'|trans({}, 'NowoApiStudioBundle')|lower }}</p>
+                                    </a>
+                                {% endfor %}
+                            </div>
+                            {% if workspaceCount > workspaces|length %}
+                                <p><a href="{{ api_studio_path('nowo_api_studio_workspace_index') }}">{{ 'action.view_all'|trans({}, 'NowoApiStudioBundle') }}</a></p>
+                            {% endif %}
+                        {% endif %}
+                    </div>
+                </section>
+            {% endblock %}
+        {% endembed %}
+    {% endif %}
 {% endblock %}

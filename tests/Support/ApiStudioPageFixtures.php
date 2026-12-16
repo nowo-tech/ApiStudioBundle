@@ -60,6 +60,7 @@ final class ApiStudioPageFixtures
             'workspaceCount' => $empty ? 0 : 3,
             'serviceCount'   => $empty ? 0 : 2,
             'endpointCount'  => $empty ? 0 : 3,
+            'emptyActions'   => $empty ? self::factory()->dashboardEmptyActions() : [],
         ]);
     }
 

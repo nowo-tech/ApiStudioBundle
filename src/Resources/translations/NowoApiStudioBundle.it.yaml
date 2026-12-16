@@ -22,6 +22,7 @@ theme.toggle: Attiva/disattiva tema chiaro / scuro
 theme.light: Chiaro
 theme.dark: Scuro
 dashboard.projects: Progetti
+dashboard.workspaces: Workspace
 env.default: predefinito
 action.save: Salva
 action.cancel: Annulla
@@ -81,6 +82,8 @@ dashboard.stat.workspaces: Workspace
 dashboard.stat.services: Servizi
 dashboard.stat.endpoints: Endpoint
 dashboard.recent_workspaces: Workspace
+dashboard.empty.intro: 'API Studio documenta e testa le API: ogni workspace raccoglie servizi (REST, SOAP o GraphQL), i loro endpoint e ambienti, e una console per inviare richieste.'
+dashboard.empty.ask: 'Non ci sono ancora workspace. Chi può creare workspace qui può creare il primo.'
 section.services: Servizi
 section.environments: Ambienti
 section.endpoints: Endpoint
@@ -116,6 +119,7 @@ action.add: Aggiungi
 action.edit: Modifica
 action.export: Esporta
 action.import: Importa
+action.import_openapi: 'Importa OpenAPI'
 action.delete: Elimina
 action.close: Chiudi
 action.view_all: Visualizza tutto
@@ -179,6 +183,8 @@ limit.workspace_move_denied: 'Lo spazio di lavoro non è stato spostato: è stat
 import.openapi.title: Importa OpenAPI / Swagger
 import.openapi.service_title: Importa OpenAPI nel servizio
 import.openapi.service_short: Importa OpenAPI
+import.openapi.new_title: 'Importa OpenAPI in un nuovo workspace'
+import.openapi.new_help: 'Carica un documento OpenAPI 3 o Swagger 2 (JSON o YAML): viene creato un workspace con il suo titolo (info.title) e il servizio importato. Se l''importazione non riesce, nessun workspace viene creato.'
 import.postman.title: Importa collezione Postman
 import.postman.service_title: Importa Postman nel servizio
 import.postman.service_short: Importa Postman

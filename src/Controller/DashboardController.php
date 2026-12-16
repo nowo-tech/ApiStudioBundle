@@ -40,6 +40,8 @@ final class DashboardController extends AbstractController
             'workspaceCount' => $workspaceCount,
             'serviceCount'   => $serviceCount,
             'endpointCount'  => $endpointCount,
+            // 1.29: the create actions of the empty state (none rendered while there is a workspace).
+            'emptyActions' => $workspaceCount === 0 ? $this->pages()->dashboardEmptyActions() : [],
         ]);
     }
 }

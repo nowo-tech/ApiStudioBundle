@@ -37,6 +37,12 @@
   .as-workbench { grid-template-columns: minmax(0, 1fr); }
   .as-workbench__aside { position: static; max-height: 24rem; }
 }
+/* 1.29 dashboard empty state: one card over the whole host slot, the create actions at the end of its header. */
+.as-dashboard-empty { grid-column: 1 / -1; width: 100%; min-width: 0; flex: 1 1 100%; }
+.as-dashboard-empty__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.as-dashboard-empty__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-inline-start: auto; }
+.as-dashboard-empty__intro, .as-dashboard-empty__ask { margin: 0; max-inline-size: 72ch; text-wrap: pretty; }
+.as-dashboard-empty__ask { margin-block-start: 0.5rem; }
 .as-tree-empty { padding: 8px 16px 8px 28px; color: var(--as-text-muted); font-size: 13px; }
 .as-method--compact { font-size: 9px; padding: 1px 4px; min-width: auto; }
 .as-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
