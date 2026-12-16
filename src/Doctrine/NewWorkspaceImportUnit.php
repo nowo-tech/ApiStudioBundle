@@ -163,10 +163,8 @@ final class NewWorkspaceImportUnit
         $unit     = $manager->getUnitOfWork();
         $entities = [];
         foreach ($unit->getIdentityMap() as $class => $rows) {
-            if (!str_starts_with($class, 'Nowo\ApiStudioBundle\Entity\\')) {
-                continue;
-            }
-            foreach ($rows as $entity) {
+            // The host's own entities (same manager) are the host's: left as they are.
+            foreach (str_starts_with($class, 'Nowo\ApiStudioBundle\Entity\\') ? $rows : [] as $entity) {
                 $entities[] = $entity;
             }
         }
