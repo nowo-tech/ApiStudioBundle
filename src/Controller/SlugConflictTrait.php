@@ -5,19 +5,15 @@ declare(strict_types=1);
 namespace Nowo\ApiStudioBundle\Controller;
 
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Nowo\ApiStudioBundle\Doctrine\SlugIndexViolation;
 use Nowo\ApiStudioBundle\Ui\ApiStudioPages;
 use Nowo\ApiStudioBundle\Validator\UniqueSlug;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
-use function array_map;
-use function implode;
-use function in_array;
 use function is_object;
 use function is_string;
-use function preg_match;
-use function preg_quote;
 
 /**
  * Race safety net of the slug validation ({@see UniqueSlug}): when another request
@@ -63,29 +59,6 @@ trait SlugConflictTrait
      */
     private function isSlugIndexViolation(UniqueConstraintViolationException $e, mixed $entity): bool
     {
-        if (!is_object($entity)) {
-            return false;
-        }
-
-        $metadata = $this->entityManager->getClassMetadata($entity::class);
-        $table    = $metadata->getTableName();
-        $message  = $e->getMessage();
-        foreach ($metadata->table['uniqueConstraints'] ?? [] as $name => $definition) {
-            $columns = $definition['columns'] ?? [];
-            if (!in_array('slug', $columns, true)) {
-                continue;
-            }
-
-            if (preg_match('/(?<![A-Za-z0-9_])' . preg_quote((string) $name, '/') . '(?![A-Za-z0-9_])/', $message) === 1) {
-                return true;
-            }
-
-            $sqlite = implode(', ', array_map(static fn (string $column): string => $table . '.' . $column, $columns));
-            if (preg_match('/UNIQUE constraint failed: ' . preg_quote($sqlite, '/') . '(?![A-Za-z0-9_.,])/', $message) === 1) {
-                return true;
-            }
-        }
-
-        return false;
+        return is_object($entity) && SlugIndexViolation::matches($this->entityManager, $e, $entity::class);
     }
 }

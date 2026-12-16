@@ -8,6 +8,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use InvalidArgumentException;
 use Nowo\ApiStudioBundle\Doctrine\NewWorkspaceImportUnit;
 use Nowo\ApiStudioBundle\Doctrine\WorkspaceImportUnit;
+use Nowo\ApiStudioBundle\Doctrine\WorkspaceSlugExhaustedException;
 use Nowo\ApiStudioBundle\Doctrine\WorkspaceSlugRaceException;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
 use Nowo\ApiStudioBundle\Event\ApiStudioLimitDeniedException;
@@ -21,6 +22,8 @@ use Nowo\ApiStudioBundle\Security\ApiStudioAction;
 use Nowo\ApiStudioBundle\Service\ApiStudioLimitGuard;
 use Nowo\ApiStudioBundle\Service\ImportExport\OpenApiImporter;
 use Nowo\ApiStudioBundle\Service\WorkspaceEnvironmentInitializer;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -53,6 +56,7 @@ final class WorkspaceImportController extends AbstractController
         private readonly OpenApiImporter $openApiImporter,
         private readonly WorkspaceEnvironmentInitializer $environmentInitializer,
         private readonly ?ApiStudioLimitGuard $limits = null,
+        private readonly LoggerInterface $logger = new NullLogger(),
     ) {
     }
 
@@ -110,6 +114,11 @@ final class WorkspaceImportController extends AbstractController
             $this->flash('error', $denied->messageKey());
 
             return $this->importPage($form, Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (WorkspaceSlugExhaustedException) {
+            // Every slug for this name is taken in the tenant / scope: the same request would fail again.
+            $this->flash('error', 'import.error.slug_exhausted');
+
+            return $this->importPage($form, Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (Throwable $e) {
             // A lock conflict, or another request that took the same slug meanwhile: nothing was committed and the
             // same request can succeed (a new slug is picked): 409 + CONFLICT_001 / Retry-After (REQ-RUNTIME-003).
@@ -118,6 +127,12 @@ final class WorkspaceImportController extends AbstractController
 
                 return $this->importPage($form, ...$this->conflictAnswer($request, $e));
             }
+            // Audit ZKZ-I-4: the cause is kept for the operator (class and route only: never the document, its
+            // title nor the message, which may quote values).
+            $this->logger->warning('Api Studio: import without a workspace failed ({exception_class}).', [
+                'exception_class' => $e::class,
+                'route'           => 'nowo_api_studio_io_import_openapi_new',
+            ]);
             $this->flash('error', 'import.error');
 
             return $this->importPage($form, Response::HTTP_UNPROCESSABLE_ENTITY);

@@ -96,7 +96,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transaction: on any failure no workspace, service or endpoint remains, and the entities of the failed unit are
   detached from the entity manager (never cleared). The slug is the first free one of the tenant and scope (`_2`,
   `_3`…); another request that takes it meanwhile answers 409 with `X-Conflict-Code: CONFLICT_001` and `Retry-After`
-  (REQ-RUNTIME-003), the retry picks a new one.
+  (REQ-RUNTIME-003), the retry picks a new one. Only a violation of the workspace's slug index answers that 409;
+  any other unique violation rolls back and answers 422 (`import.error`). The free slug is looked up among the exact
+  candidates (`<slug>`, `<slug>_2` … `<slug>_10000`, in batches of 200); when all of them are taken the page answers
+  422 with `import.error.slug_exhausted` (rename the document's title) instead of a conflict that would repeat. Any
+  other failure is logged at warning level (exception class and route only, no document content) before the 422.
 - **Dashboard empty state**: without any workspace the dashboard shows no KPI tiles and no workbench (tree and filter),
   only one *Workspaces* card: what API Studio is (`dashboard.empty.intro`) and, in its header, the creates the viewer
   may use (*New workspace*, *Import OpenAPI*: the same routes and gates as the header's actions); without any of them,
@@ -108,7 +112,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request created existed).
 - `OpenApiImporter::parse()`, `importDocument()` and `workspaceName()` (`import()` is `parse()` + `importDocument()`).
 - Translation keys `dashboard.workspaces`, `dashboard.empty.intro`, `dashboard.empty.ask`, `action.import_openapi`,
-  `import.openapi.new_title`, `import.openapi.new_help` in the 7 locales.
+  `import.openapi.new_title`, `import.openapi.new_help`, `import.error.slug_exhausted` in the 7 locales.
 
 ### Changed
 

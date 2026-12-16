@@ -21,6 +21,13 @@ use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
  * {@see self::$workspaceId}, {@see self::$slug}, {@see self::$tenant}, {@see self::$scope} and {@see self::$actorId}.
  * A listener that only records ids, or talks to another system, belongs on {@see ApiWorkspaceCreatedCommittedEvent}:
  * this event fires before the commit, so a later rollback can still remove the workspace.
+ *
+ * 1.29 (import without a workspace, `nowo_api_studio_io_import_openapi_new`): the event fires right after the
+ * workspace row is inserted and **before** the `workspace.import` check on it and the import itself, so that a
+ * listener can grant the creator its rights (an id-based permission checker sees the new id). A refused check (403), a
+ * refused limit, an invalid document or a conflict then rolls everything back, this listener's rows included: a
+ * listener must not have effects outside the transaction (mails, queues, caches, other connections); those belong on
+ * {@see ApiWorkspaceCreatedCommittedEvent}, dispatched only when the workspace was committed.
  */
 final readonly class ApiWorkspaceCreatedEvent
 {

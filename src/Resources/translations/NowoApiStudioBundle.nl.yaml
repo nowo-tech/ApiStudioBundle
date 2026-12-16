@@ -177,6 +177,7 @@ import.submit: Importeren
 import.help: Upload JSON, YAML of .env (alleen variabelen). OpenAPI 3.x en Swagger 2.0 ondersteund voor API-import.
 import.error: Import mislukt. Controleer het bestandsformaat en probeer opnieuw.
 import.error.busy: 'Iemand anders wijzigt deze werkruimte: probeer het zo opnieuw.'
+import.error.slug_exhausted: 'Te veel werkruimtes hebben al deze naam: wijzig de titel van het document (info.title) en probeer het opnieuw.'
 limit.service_create_denied: 'De service is niet aangemaakt: een limiet van je account is bereikt. Er is niets opgeslagen.'
 limit.request_run_denied: 'Het verzoek is niet verzonden: een limiet van je account is bereikt.'
 limit.workspace_move_denied: 'De werkruimte is niet verplaatst: een limiet van het account is bereikt. Er is niets gewijzigd.'

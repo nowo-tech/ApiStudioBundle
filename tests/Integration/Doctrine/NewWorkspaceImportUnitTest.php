@@ -9,6 +9,7 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\Decorator\EntityManagerDecorator;
 use Doctrine\ORM\EntityManagerInterface;
 use Nowo\ApiStudioBundle\Doctrine\NewWorkspaceImportUnit;
+use Nowo\ApiStudioBundle\Doctrine\WorkspaceSlugExhaustedException;
 use Nowo\ApiStudioBundle\Doctrine\WorkspaceSlugRaceException;
 use Nowo\ApiStudioBundle\Entity\ApiService;
 use Nowo\ApiStudioBundle\Entity\ApiWorkspace;
@@ -139,6 +140,60 @@ final class NewWorkspaceImportUnitTest extends TestCase
         self::assertSame(0, (int) $this->manager->getConnection()->fetchOne('SELECT COUNT(*) FROM api_studio_workspace'));
     }
 
+    public function testTheSlugIsFoundAmongExactCandidatesBeyondTheFirstBatchesAndExhaustionIsReported(): void
+    {
+        // Audit ZKZ-L-1: more taken slugs than one query reads; then every candidate taken.
+        $this->takeSlugs(2, 1500);
+        $this->takeSlugs(1, 1);
+        self::assertSame('imported_api_1501', NewWorkspaceImportUnit::freeSlug($this->manager, $this->workspace('✓ ✓')));
+
+        $this->takeSlugs(1501, NewWorkspaceImportUnit::MAX_SLUG_CANDIDATES);
+        $workspace = $this->workspace('✓ ✓');
+        $caught    = null;
+        try {
+            NewWorkspaceImportUnit::run($this->manager, $workspace, static function (): void {
+                self::fail('Never reached.');
+            }, static fn (): null => null);
+        } catch (WorkspaceSlugExhaustedException $e) {
+            $caught = $e;
+        }
+        self::assertInstanceOf(WorkspaceSlugExhaustedException::class, $caught);
+        self::assertStringContainsString('taken', $caught->getMessage());
+        self::assertSame(0, $this->manager->getConnection()->getTransactionNestingLevel());
+        self::assertFalse($this->manager->contains($workspace));
+        // A taken slug of another tenant does not count.
+        self::assertSame('imported_api', NewWorkspaceImportUnit::freeSlug($this->manager, (new ApiWorkspace('✓ ✓', ''))->assignTenant(new ApiStudioTenant('org', 'beta'))));
+    }
+
+    public function testAnotherUniqueViolationAtTheFirstFlushIsRethrownAsItIs(): void
+    {
+        // Audit ZKZ-L-2: a unique index that is not the workspace's slug index is not a slug race.
+        $manager = new class($this->manager) extends EntityManagerDecorator {
+            public function flush(): void
+            {
+                $connection = $this->wrapped->getConnection();
+                $connection->executeStatement('CREATE TABLE side_codes (code VARCHAR(8) NOT NULL UNIQUE)');
+                $connection->executeStatement("INSERT INTO side_codes (code) VALUES ('a')");
+                $connection->executeStatement("INSERT INTO side_codes (code) VALUES ('a')");
+                parent::flush();
+            }
+        };
+        $workspace = $this->workspace('Billing API');
+
+        $caught = null;
+        try {
+            NewWorkspaceImportUnit::run($manager, $workspace, static function (): void {
+                self::fail('Never reached.');
+            }, static fn (): null => null);
+        } catch (UniqueConstraintViolationException $e) {
+            $caught = $e;
+        }
+        self::assertInstanceOf(UniqueConstraintViolationException::class, $caught);
+        self::assertSame(0, $this->manager->getConnection()->getTransactionNestingLevel());
+        self::assertFalse($this->manager->contains($workspace));
+        self::assertSame(0, (int) $this->manager->getConnection()->fetchOne('SELECT COUNT(*) FROM api_studio_workspace'));
+    }
+
     public function testARollbackThatFailsClosesTheConnectionAndTheFailureIsRethrown(): void
     {
         $connection = $this->createMock(Connection::class);
@@ -171,6 +226,18 @@ final class NewWorkspaceImportUnitTest extends TestCase
         } catch (RuntimeException $e) {
             self::assertSame($failure, $e);
         }
+    }
+
+    /**
+     * Takes `imported_api` (1) or `imported_api_<n>` for `$from` … `$to` in the test tenant, unscoped.
+     */
+    private function takeSlugs(int $from, int $to): void
+    {
+        $this->manager->getConnection()->executeStatement(
+            'WITH RECURSIVE n(i) AS (SELECT ' . $from . ' UNION ALL SELECT i + 1 FROM n WHERE i < ' . $to . ') '
+            . 'INSERT INTO api_studio_workspace (name, slug, enabled, row_version, created_at, updated_at, tenant_type, tenant_id, host_scope) '
+            . "SELECT 'Taken', CASE WHEN i = 1 THEN 'imported_api' ELSE 'imported_api_' || i END, 1, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00', 'org', 'acme', '' FROM n",
+        );
     }
 
     private function workspace(string $name): ApiWorkspace

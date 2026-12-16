@@ -119,7 +119,11 @@ listeners for plan limits, firewall or `access_control` rules, route tests — a
 `workspace.import` **on the new workspace**: a permission checker that grants the creator's rights only from
 `ApiWorkspaceCreatedCommittedEvent` (after the commit) refuses it (403, nothing kept); grant them from
 `ApiWorkspaceCreatedEvent`, or decide `workspace.import` from the tenant-level role. The request's memoised visible
-ids are read again before that check (`ApiStudioAuthorization::forgetScope()`).
+ids are read again before that check (`ApiStudioAuthorization::forgetScope()`). On this route
+`ApiWorkspaceCreatedEvent` fires before the `workspace.import` check and the import, so a refused check, a refused
+limit or a failed import rolls back what its listeners wrote: keep side effects outside the transaction (mails,
+queues, caches, other connections) on `ApiWorkspaceCreatedCommittedEvent`. The page logs an unexpected failure at
+warning level (exception class and route) on the controller's logger.
 
 **Dashboard.** Without any workspace the page renders the empty state (block `as_dashboard_empty`) instead of the KPI
 tiles and the workbench. An override of `dashboard/index.html.twig` that replaces `nowo_ui_dashboard_cards` keeps

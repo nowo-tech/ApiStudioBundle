@@ -177,6 +177,7 @@ import.submit: Import
 import.help: Upload JSON, YAML, or .env (variables only). OpenAPI 3.x and Swagger 2.0 supported for API import.
 import.error: Import failed. Check file format and try again.
 import.error.busy: 'Someone else is changing this workspace: try again in a moment.'
+import.error.slug_exhausted: 'Too many workspaces already have this name: rename the document''s title (info.title) and try again.'
 limit.service_create_denied: 'This service was not created: a limit of your account was reached. Nothing was saved.'
 limit.request_run_denied: 'This request was not sent: a limit of your account was reached.'
 limit.workspace_move_denied: 'This workspace was not moved: a limit of the account was reached. Nothing was changed.'

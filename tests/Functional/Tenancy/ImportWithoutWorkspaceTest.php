@@ -15,6 +15,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\OnFlushEventArgs;
 use Doctrine\ORM\Events;
 use Doctrine\ORM\Tools\SchemaTool;
+use Nowo\ApiStudioBundle\Doctrine\NewWorkspaceImportUnit;
 use Nowo\ApiStudioBundle\Entity\ApiEndpoint;
 use Nowo\ApiStudioBundle\Entity\ApiEnvironment;
 use Nowo\ApiStudioBundle\Entity\ApiService;
@@ -23,7 +24,9 @@ use Nowo\ApiStudioBundle\Event\ApiServiceCreateCheckEvent;
 use Nowo\ApiStudioBundle\Event\ApiWorkspaceCreatedCommittedEvent;
 use Nowo\ApiStudioBundle\Security\ApiStudioAction;
 use Nowo\ApiStudioBundle\Tenancy\ApiStudioTenant;
+use Nowo\ApiStudioBundle\Tests\Support\InMemoryLogger;
 use Nowo\ApiStudioBundle\Tests\Support\LimitCheckRecorder;
+use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\DomCrawler\Crawler;
@@ -32,8 +35,15 @@ use Symfony\Component\DomCrawler\Field\InputFormField;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
+use function array_filter;
+use function array_keys;
+use function array_map;
+use function array_values;
 use function file_put_contents;
+use function implode;
+use function is_int;
 use function json_encode;
+use function str_contains;
 use function str_repeat;
 use function sys_get_temp_dir;
 use function tempnam;
@@ -253,6 +263,30 @@ final class ImportWithoutWorkspaceTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(422);
         $this->assertNothingKept();
+        // Audit ZKZ-I-4: the cause is logged for the operator (class and route), never the document's content.
+        $warnings = array_values(array_filter($this->logger()->records, static fn (array $record): bool => $record['level'] === 'warning' && str_contains($record['message'], 'import without a workspace')));
+        self::assertCount(1, $warnings);
+        self::assertSame(['exception_class' => RuntimeException::class, 'route' => 'nowo_api_studio_io_import_openapi_new'], $warnings[0]['context']);
+        self::assertStringNotContainsString('Boom', (string) json_encode($warnings));
+    }
+
+    public function testWhenEverySlugOfTheNameIsTakenThePageAsksForAnotherTitle(): void
+    {
+        // Audit ZKZ-L-1: `fixture_api` and `fixture_api_2` … `fixture_api_10000` of the tenant are all taken.
+        $connection = $this->em()->getConnection();
+        $row        = ['name' => 'Taken', 'tenant_type' => 'org', 'tenant_id' => 'gamma'] + self::plainRow($connection);
+        $connection->insert('api_studio_workspace', ['slug' => 'fixture_api'] + $row);
+        $columns = implode(', ', array_keys($row));
+        $values  = implode(', ', array_map(static fn (int|string $value): string => is_int($value) ? (string) $value : $connection->quote($value), $row));
+        $connection->executeStatement('WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < ' . NewWorkspaceImportUnit::MAX_SLUG_CANDIDATES . ') INSERT INTO api_studio_workspace (slug, ' . $columns . ") SELECT 'fixture_api_' || i, " . $values . ' FROM n');
+
+        $this->upload($this->client->request('GET', self::URL), self::FIXTURES . 'openapi.json');
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertFalse($this->client->getResponse()->headers->has('X-Conflict-Code'));
+        self::assertStringContainsString('Too many workspaces already have this name', (string) $this->client->getResponse()->getContent());
+        self::assertSame(NewWorkspaceImportUnit::MAX_SLUG_CANDIDATES, (int) $connection->fetchOne('SELECT COUNT(*) FROM api_studio_workspace WHERE tenant_id = ?', ['gamma']));
+        self::assertSame(1, $this->em()->getRepository(ApiService::class)->count([]));
     }
 
     public function testAFailingImportKeepsNothingAndALaterFlushWritesNothing(): void
@@ -283,26 +317,7 @@ final class ImportWithoutWorkspaceTest extends WebTestCase
                 }
                 $this->armed = false;
                 $connection  = $args->getObjectManager()->getConnection();
-                self::insertRival($connection);
-            }
-
-            /**
-             * Another writer's row with the same (tenant, slug): every NOT NULL column gets a plain value.
-             */
-            private static function insertRival(Connection $connection): void
-            {
-                $row = [];
-                foreach ($connection->createSchemaManager()->listTableColumns('api_studio_workspace') as $column) {
-                    if ($column->getAutoincrement() || !$column->getNotnull() || $column->getName() === 'id') {
-                        continue;
-                    }
-                    $row[$column->getName()] = match ($column->getType()::class) {
-                        IntegerType::class, BooleanType::class, SmallIntType::class, BigIntType::class => 1,
-                        DateTimeImmutableType::class, DateTimeType::class                              => '2026-01-01 00:00:00',
-                        default                                                                        => 'x',
-                    };
-                }
-                $connection->insert('api_studio_workspace', ['name' => 'Rival', 'slug' => 'fixture_api', 'tenant_type' => 'org', 'tenant_id' => 'gamma'] + $row);
+                $connection->insert('api_studio_workspace', ['name' => 'Rival', 'slug' => 'fixture_api', 'tenant_type' => 'org', 'tenant_id' => 'gamma'] + ImportWithoutWorkspaceTest::plainRow($connection));
             }
         };
         $em->getEventManager()->addEventListener(Events::onFlush, $listener);
@@ -331,6 +346,28 @@ final class ImportWithoutWorkspaceTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(422);
         $this->assertNothingKept();
+    }
+
+    /**
+     * Another writer's workspace row: every NOT NULL column gets a plain value.
+     *
+     * @return array<string, int|string>
+     */
+    public static function plainRow(Connection $connection): array
+    {
+        $row = [];
+        foreach ($connection->createSchemaManager()->listTableColumns('api_studio_workspace') as $column) {
+            if ($column->getAutoincrement() || !$column->getNotnull() || $column->getName() === 'id') {
+                continue;
+            }
+            $row[$column->getName()] = match ($column->getType()::class) {
+                IntegerType::class, BooleanType::class, SmallIntType::class, BigIntType::class => 1,
+                DateTimeImmutableType::class, DateTimeType::class                              => '2026-01-01 00:00:00',
+                default                                                                        => 'x',
+            };
+        }
+
+        return $row;
     }
 
     private function upload(Crawler $crawler, string $file): void
@@ -390,6 +427,14 @@ final class ImportWithoutWorkspaceTest extends WebTestCase
         self::assertInstanceOf(TestPermissionChecker::class, $checker);
 
         return $checker;
+    }
+
+    private function logger(): InMemoryLogger
+    {
+        $logger = self::getContainer()->get('logger');
+        self::assertInstanceOf(InMemoryLogger::class, $logger);
+
+        return $logger;
     }
 
     private function listener(): TestWorkspaceListener
