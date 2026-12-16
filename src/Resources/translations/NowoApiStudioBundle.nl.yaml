@@ -22,6 +22,7 @@ theme.toggle: Licht / donker thema wisselen
 theme.light: Licht
 theme.dark: Donker
 dashboard.projects: Projecten
+dashboard.workspaces: Werkruimten
 env.default: standaard
 action.save: Opslaan
 action.cancel: Annuleren
@@ -81,6 +82,8 @@ dashboard.stat.workspaces: Werkruimten
 dashboard.stat.services: Diensten
 dashboard.stat.endpoints: Endpoints
 dashboard.recent_workspaces: Werkruimten
+dashboard.empty.intro: 'API Studio documenteert en test API''s: elke werkruimte bevat services (REST, SOAP of GraphQL), hun endpoints en omgevingen, en een console om verzoeken te versturen.'
+dashboard.empty.ask: 'Er is nog geen werkruimte. Wie hier werkruimten mag aanmaken, kan de eerste aanmaken.'
 section.services: Diensten
 section.environments: Omgevingen
 section.endpoints: Endpoints
@@ -116,6 +119,7 @@ action.add: Toevoegen
 action.edit: Bewerken
 action.export: Exporteren
 action.import: Importeren
+action.import_openapi: 'OpenAPI importeren'
 action.delete: Verwijderen
 action.close: Sluiten
 action.view_all: Alles bekijken
@@ -173,12 +177,15 @@ import.submit: Importeren
 import.help: Upload JSON, YAML of .env (alleen variabelen). OpenAPI 3.x en Swagger 2.0 ondersteund voor API-import.
 import.error: Import mislukt. Controleer het bestandsformaat en probeer opnieuw.
 import.error.busy: 'Iemand anders wijzigt deze werkruimte: probeer het zo opnieuw.'
+import.error.slug_exhausted: 'Te veel werkruimtes hebben al deze naam: wijzig de titel van het document (info.title) en probeer het opnieuw.'
 limit.service_create_denied: 'De service is niet aangemaakt: een limiet van je account is bereikt. Er is niets opgeslagen.'
 limit.request_run_denied: 'Het verzoek is niet verzonden: een limiet van je account is bereikt.'
 limit.workspace_move_denied: 'De werkruimte is niet verplaatst: een limiet van het account is bereikt. Er is niets gewijzigd.'
 import.openapi.title: OpenAPI / Swagger importeren
 import.openapi.service_title: OpenAPI importeren in service
 import.openapi.service_short: OpenAPI importeren
+import.openapi.new_title: 'OpenAPI importeren in een nieuwe werkruimte'
+import.openapi.new_help: 'Upload een OpenAPI 3- of Swagger 2-document (JSON of YAML): er wordt een werkruimte met de titel ervan (info.title) aangemaakt met de geïmporteerde service. Als de import mislukt, wordt er geen werkruimte aangemaakt.'
 import.postman.title: Postman-collectie importeren
 import.postman.service_title: Postman importeren in service
 import.postman.service_short: Postman importeren

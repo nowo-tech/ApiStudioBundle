@@ -113,6 +113,16 @@ final readonly class ApiStudioAuthorization
     }
 
     /**
+     * Drops the scope memoised on the main request (1.29): the next {@see scope()} asks the host's checkers again. For a
+     * request that created a workspace and asks an action on it (the import without a workspace): the visible ids read
+     * before the workspace existed do not list it. Decisions already taken stay memoised (keyed by workspace id).
+     */
+    public function forgetScope(): void
+    {
+        $this->requestStack?->getMainRequest()?->attributes->remove(self::SCOPE_ATTRIBUTE);
+    }
+
+    /**
      * Whether the current user may do $action (on $workspace for workspace actions). A workspace outside the scope is
      * never granted anything.
      */

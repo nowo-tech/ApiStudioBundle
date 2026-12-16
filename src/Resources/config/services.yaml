@@ -320,6 +320,7 @@ services:
             $foldersEnabled: '%nowo_api_studio.folders.enabled%'
             $scriptsTimeoutMs: '%nowo_api_studio.scripts.limits.time_ms%'
             $scriptsSendBudget: '%nowo_api_studio.scripts.limits.send_requests%'
+            $treeFilter: '%nowo_api_studio.ui.tree_filter%'
 
     # UiKit page contract (REQ-UI-003): layout resolution (null = nowo_ui_kit.layouts.admin) + view models.
     Nowo\ApiStudioBundle\Ui\ApiStudioPages:

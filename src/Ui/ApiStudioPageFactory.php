@@ -73,6 +73,10 @@ final readonly class ApiStudioPageFactory
         return $this->pages->context($vars);
     }
 
+    /**
+     * Dashboard. 1.29: without any workspace (`$workspaces === 0`) no KPI tiles — the page shows one empty state
+     * ({@see dashboardEmptyActions()}).
+     */
     public function dashboard(int $workspaces, int $services, int $endpoints): DashboardPage
     {
         return new DashboardPage(
@@ -82,7 +86,7 @@ final readonly class ApiStudioPageFactory
                 self::actions([$this->newWorkspaceAction($this->headerVariant())]),
                 actionsLayout: $this->headerLayout(),
             ),
-            kpis: [
+            kpis: $workspaces === 0 ? [] : [
                 new KpiTile(ApiStudioPages::label('dashboard.stat.workspaces'), $workspaces, href: $this->url('nowo_api_studio_workspace_index')),
                 new KpiTile(ApiStudioPages::label('dashboard.stat.services'), $services),
                 new KpiTile(ApiStudioPages::label('dashboard.stat.endpoints'), $endpoints),
@@ -90,6 +94,48 @@ final readonly class ApiStudioPageFactory
             bundle: ApiStudioPages::BUNDLE,
             layout: $this->pages->layout(),
             attributes: ['data-testid' => 'api-studio-dashboard'],
+        );
+    }
+
+    /**
+     * The create actions of the dashboard's empty state (1.29): New workspace and Import OpenAPI, each only when the
+     * viewer may use it (the same routes and gates as the header's actions); empty when neither is granted.
+     *
+     * @return list<Action>
+     */
+    public function dashboardEmptyActions(): array
+    {
+        return self::actions([
+            $this->newWorkspaceAction('primary', 'api-studio-empty-new-workspace'),
+            $this->permitted('nowo_api_studio_io_import_openapi_new', null)
+                ? new Action('import', ApiStudioPages::label('action.import_openapi'), $this->url('nowo_api_studio_io_import_openapi_new'), variant: 'secondary', attributes: ['data-testid' => 'api-studio-empty-import-openapi'])
+                : null,
+        ]);
+    }
+
+    /**
+     * Import of an OpenAPI document into a new workspace (1.29): API Studio > Workspaces > title; cancel = the dashboard.
+     */
+    public function importNewWorkspace(FormView $form): FormPage
+    {
+        $back  = $this->url('nowo_api_studio_dashboard');
+        $title = ApiStudioPages::label('import.openapi.new_title');
+
+        return new FormPage(
+            header: new PageHeader(
+                $title,
+                ApiStudioPages::label('import.openapi.new_help'),
+                breadcrumbs: [$this->homeCrumb(), new Crumb(ApiStudioPages::label('page.workspaces'), $this->url('nowo_api_studio_workspace_index')), new Crumb($title)],
+                back: new BackLink($back, ApiStudioPages::label('action.back'), 'api-studio-back'),
+            ),
+            form: $form,
+            submitLabel: ApiStudioPages::label('import.submit'),
+            cancelHref: $back,
+            cancelLabel: ApiStudioPages::label('action.cancel'),
+            bundle: ApiStudioPages::BUNDLE,
+            layout: $this->pages->layout(),
+            attributes: ['data-testid' => 'api-studio-import-new-workspace'],
+            formAttributes: ['enctype' => 'multipart/form-data'],
         );
     }
 
@@ -852,9 +898,9 @@ final readonly class ApiStudioPageFactory
         return $this->pages->headerActionsInPageMenu() ? 'split' : 'toolbar';
     }
 
-    private function newWorkspaceAction(string $variant = 'primary'): ?Action
+    private function newWorkspaceAction(string $variant = 'primary', string $testId = 'api-studio-new-workspace'): ?Action
     {
-        return !$this->permitted('nowo_api_studio_workspace_new', null) ? null : new Action('create', ApiStudioPages::label('action.new_workspace'), $this->url('nowo_api_studio_workspace_new'), variant: $variant, attributes: ['data-testid' => 'api-studio-new-workspace']);
+        return !$this->permitted('nowo_api_studio_workspace_new', null) ? null : new Action('create', ApiStudioPages::label('action.new_workspace'), $this->url('nowo_api_studio_workspace_new'), variant: $variant, attributes: ['data-testid' => $testId]);
     }
 
     private function newServiceAction(ApiWorkspace $workspace, string $variant = 'primary'): ?Action

@@ -7,6 +7,7 @@ namespace Nowo\ApiStudioBundle\Tests\Functional\Tenancy;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Nowo\ApiStudioBundle\ApiStudioBundle;
 use Nowo\ApiStudioBundle\Event\ApiWorkspaceCreatedEvent;
+use Nowo\ApiStudioBundle\Tests\Support\InMemoryLogger;
 use Nowo\FormKitBundle\NowoFormKitBundle;
 use Nowo\UiKitBundle\NowoUiKitBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
@@ -98,6 +99,8 @@ final class TenancyTestKernel extends Kernel
 
         $services = $container->services();
         $services->set(TestTenantResolver::class);
+        // 1.29: the records of the pages' loggers (warning on a failed import without a workspace).
+        $services->set('logger', InMemoryLogger::class)->public();
         $services->set(TestPermissionChecker::class)->public();
         $services->set(TestWorkspaceListener::class)->public()->tag('kernel.event_listener', ['event' => ApiWorkspaceCreatedEvent::class, 'method' => 'onCreated']);
     }

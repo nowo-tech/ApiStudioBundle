@@ -23,6 +23,9 @@ use function in_array;
 use function is_array;
 use function is_scalar;
 use function is_string;
+use function mb_substr;
+use function preg_replace;
+use function trim;
 
 use const JSON_PRETTY_PRINT;
 use const JSON_UNESCAPED_SLASHES;
@@ -35,6 +38,12 @@ final class OpenApiImporter
 {
     /** OpenAPI extension carrying an operation's folder path (1.14), top-level folder first. */
     public const FOLDER_EXTENSION = 'x-api-studio-folder';
+
+    /** 1.29: longest name of a workspace created from a document (the column holds 128 characters). */
+    public const WORKSPACE_NAME_MAX = 128;
+
+    /** 1.29: name of a workspace created from a document without a usable `info.title`. */
+    public const WORKSPACE_NAME_FALLBACK = 'Imported API';
 
     public function __construct(
         private readonly DocumentParser $parser,
@@ -58,11 +67,38 @@ final class OpenApiImporter
         ?string $filename = null,
         ?ApiService $targetService = null,
     ): ImportResult {
+        return $this->importDocument($workspace, $this->parse($content, $filename), $targetService);
+    }
+
+    /**
+     * Parses and checks an OpenAPI 3.x / Swagger 2.0 document (1.29): the same parser, node budget and root-key check
+     * as {@see import()}, without writing anything.
+     *
+     * @throws InvalidArgumentException when the document is not valid JSON / YAML, exceeds the node budget or has no
+     *                                  `openapi` / `swagger` root key
+     *
+     * @return array<string, mixed>
+     */
+    public function parse(string $content, ?string $filename = null): array
+    {
         $data = $this->parser->parse($content, $filename);
         if (!isset($data['swagger']) && !isset($data['openapi'])) {
             throw new InvalidArgumentException('Unsupported document: expected openapi or swagger root key.');
         }
 
+        return $data;
+    }
+
+    /**
+     * Imports a document {@see parse()} returned (1.29); {@see import()} parses and calls it.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @throws ApiStudioLimitDeniedException when the import would create a service and ApiServiceCreateCheckEvent
+     *                                       refuses it; nothing was changed
+     */
+    public function importDocument(ApiWorkspace $workspace, array $data, ?ApiService $targetService = null): ImportResult
+    {
         // 1.26.0: a document becomes one new service unless it is imported into an existing one; asked before anything
         // of it is built or persisted.
         if (!$targetService instanceof ApiService) {
@@ -72,6 +108,28 @@ final class OpenApiImporter
         return isset($data['swagger'])
             ? $this->importSwagger2($workspace, $data, $targetService)
             : $this->importOpenApi3($workspace, $data, $targetService);
+    }
+
+    /**
+     * The name of a workspace created from `$data` (1.29, import without a workspace): the document's `info.title`
+     * with control and format characters as spaces, whitespace collapsed, trimmed and cut to
+     * {@see self::WORKSPACE_NAME_MAX} characters; {@see self::WORKSPACE_NAME_FALLBACK} when that leaves nothing (no
+     * title, not a string, invalid UTF-8).
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function workspaceName(array $data): string
+    {
+        $info  = $data['info'] ?? null;
+        $title = is_array($info) ? ($info['title'] ?? null) : null;
+        if (!is_string($title)) {
+            return self::WORKSPACE_NAME_FALLBACK;
+        }
+
+        $name = preg_replace(['/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/u', '/\s+/u'], ' ', $title);
+        $name = is_string($name) ? trim(mb_substr(trim($name), 0, self::WORKSPACE_NAME_MAX)) : '';
+
+        return $name !== '' ? $name : self::WORKSPACE_NAME_FALLBACK;
     }
 
     /** @param array<string, mixed> $data */

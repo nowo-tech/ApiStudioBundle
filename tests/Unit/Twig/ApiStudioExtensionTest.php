@@ -56,7 +56,7 @@ final class ApiStudioExtensionTest extends TestCase
         $extension = $this->extension($this->createMock(ApiWorkspaceRepository::class));
         $names     = array_map(static fn ($function): string => $function->getName(), $extension->getFunctions());
 
-        self::assertSame(['api_studio_method_class', 'api_studio_var', 'api_studio_nav_tree', 'nowo_api_studio_scripts_enabled', 'nowo_api_studio_scripts_confirm_stored', 'nowo_api_studio_scripts_mode', 'nowo_api_studio_scripts_timeout_ms', 'nowo_api_studio_scripts_send_budget', 'nowo_api_studio_can', 'nowo_api_studio_folders_enabled', 'nowo_api_studio_visible_endpoints'], $names);
+        self::assertSame(['api_studio_method_class', 'api_studio_var', 'api_studio_nav_tree', 'api_studio_tree_filter_shown', 'nowo_api_studio_scripts_enabled', 'nowo_api_studio_scripts_confirm_stored', 'nowo_api_studio_scripts_mode', 'nowo_api_studio_scripts_timeout_ms', 'nowo_api_studio_scripts_send_budget', 'nowo_api_studio_can', 'nowo_api_studio_folders_enabled', 'nowo_api_studio_visible_endpoints'], $names);
         self::assertSame('as-method-get', $extension->methodClass('get'));
         self::assertSame('as-method-default', $extension->methodClass('OPTIONS'));
         self::assertSame('as-method-post', $extension->methodClass('post'));
@@ -111,6 +111,24 @@ final class ApiStudioExtensionTest extends TestCase
         self::assertNull($extension->getGlobals()[ApiStudioExtension::GLOBAL_CSS_FRAMEWORK]);
     }
 
+    /**
+     * 1.29 `ui.tree_filter`: `auto` renders the filter only when the tree lists an endpoint (service root or a folder at
+     * any depth); `always` renders it on every page with the tree.
+     */
+    public function testTheTreeFilterIsShownOnlyWhenTheTreeListsAnEndpoint(): void
+    {
+        $auto   = $this->treeFilterExtension(ApiStudioExtension::TREE_FILTER_AUTO);
+        $always = $this->treeFilterExtension(ApiStudioExtension::TREE_FILTER_ALWAYS);
+        $nested = [['services' => [['endpoints' => [], 'folders' => [['endpoints' => [], 'folders' => [['endpoints' => [['id' => 7]], 'folders' => []]]]]]]]];
+
+        self::assertFalse($auto->treeFilterShown([]));
+        self::assertFalse($auto->treeFilterShown([['services' => []], ['services' => [['endpoints' => [], 'folders' => []]]]]));
+        self::assertFalse($auto->treeFilterShown(['junk', ['services' => 'junk'], ['services' => ['junk', ['endpoints' => 'junk', 'folders' => 'junk']]]]));
+        self::assertTrue($auto->treeFilterShown([['services' => [['endpoints' => [['id' => 1]]]]]]));
+        self::assertTrue($auto->treeFilterShown($nested));
+        self::assertTrue($always->treeFilterShown([]));
+    }
+
     private function scriptsExtension(string $mode, bool $confirmStored): ApiStudioExtension
     {
         return new ApiStudioExtension(
@@ -118,6 +136,15 @@ final class ApiStudioExtensionTest extends TestCase
             new StudioNavigationProvider($this->createMock(ApiWorkspaceRepository::class), $this->createMock(UrlGeneratorInterface::class)),
             scriptsMode: $mode,
             scriptsConfirmStored: $confirmStored,
+        );
+    }
+
+    private function treeFilterExtension(string $mode): ApiStudioExtension
+    {
+        return new ApiStudioExtension(
+            new LocaleManager(new RequestStack(), ['en'], 'en'),
+            new StudioNavigationProvider($this->createMock(ApiWorkspaceRepository::class), $this->createMock(UrlGeneratorInterface::class)),
+            treeFilter: $mode,
         );
     }
 

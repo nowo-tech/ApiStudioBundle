@@ -27,7 +27,7 @@ and `layout: ApiStudioPages::layout()`. Labels are `NowoApiStudioBundle` transla
 
 | Template | Scaffold | View model (`page`, built by `ApiStudioPageFactory`) | Data blocks filled | Other variables |
 | --- | --- | --- | --- | --- |
-| `dashboard/index.html.twig` | `page/dashboard` | `DashboardPage` (`dashboard()`: header `page.dashboard` / `dashboard.subtitle`, action New workspace; KPI tiles workspaces (link), services, endpoints) | `nowo_ui_dashboard_cards` (workbench: API tree + projects card) | `workspaces` (first `ui.list_page_size`), `workspaceCount`, `serviceCount`, `endpointCount` |
+| `dashboard/index.html.twig` | `page/dashboard` | `DashboardPage` (`dashboard()`: header `page.dashboard` / `dashboard.subtitle`, action New workspace; KPI tiles workspaces (link), services, endpoints — none while there is no workspace) | `nowo_ui_dashboard_cards` (workbench: API tree + Workspaces card; since 1.29 without any workspace the empty state instead: block `as_dashboard_empty`, one Workspaces card with `dashboard.empty.intro` and `emptyActions` in its header, or `dashboard.empty.ask` without any) | `workspaces` (first `ui.list_page_size`), `workspaceCount`, `serviceCount`, `endpointCount`, `emptyActions` (1.29: `list<View\Action>`, New workspace / Import OpenAPI as granted) |
 | `workspace/index.html.twig` | `page/list` | `ListPage` (`workspaceIndex()`: columns name, slug; rows `{id, name, slug, href, edit}`; row actions Open / Edit; `Pagination` of `ui.list_page_size`; `EmptyState` with New workspace) | `nowo_ui_list_row` | — |
 | `workspace/show.html.twig` | `page/show` | `ShowPage` (`workspaceShow()`: header name / description, actions New service, New environment, Environments, Import / Export, Edit; breadcrumbs; section details) | `nowo_ui_show_sections` (workbench: tree, the default sections, service collections, import / export card), `nowo_ui_modals` (service dialogs) | `workspace` |
 | `workspace/form.html.twig` | `page/form` | `FormPage` (`workspaceForm()`: `ApiWorkspaceFormType`, Save / Cancel, back link; on edit the delete zone: `Action` delete with the CSRF-only `FormView` behind a UiKit `Confirm`) | — (scaffold child loop) | — |
@@ -59,7 +59,7 @@ model); the show pages also receive the entities their data blocks read (`worksp
 | Partial | Purpose | Override notes |
 | --- | --- | --- |
 | `_workbench.html.twig` | Two-column workbench (API tree beside the content); embed it and fill `as_workbench_main`. Variables `bundle`, `nav_active` (`{workspace, service, endpoint}`) | The one layout partial of the bundle |
-| `_sidebar_tree.html.twig` | API tree from `api_studio_nav_tree()` (one query), client-side filter (`api_studio_tree_filter_form()`) | Meant for overriding (variables `nav_active`, `bundle`) |
+| `_sidebar_tree.html.twig` | API tree from `api_studio_nav_tree()` (one query), client-side filter (`api_studio_tree_filter_form()`; since 1.29 only when `api_studio_tree_filter_shown(tree)`: the tree lists an endpoint, or `ui.tree_filter: always`) | Meant for overriding (variables `nav_active`, `bundle`) |
 | `_sidebar_endpoints.html.twig` | Endpoints and saved requests of one service in the tree (`svc`, `active_ep`) | — |
 | `_service_collection_list.html.twig` | Collapsible services with their endpoints (`services`, `workspace`, `bundle`) | — |
 | `_endpoint_expandable_list.html.twig` | Endpoint rows with their saved requests (`endpoints`, `service`, `workspace`) | — |

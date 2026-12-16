@@ -4,6 +4,7 @@
 
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020)
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020-1)
+- [To 1.29.0](#to-1290)
 - [To 1.28.0](#to-1280)
 - [To 1.27.0](#to-1270)
 - [To 1.26.0](#to-1260)
@@ -101,6 +102,48 @@ No breaking changes. **No application upgrade steps.**
 ```bash
 composer update nowo-tech/api-studio-bundle
 ```
+
+## To 1.29.0
+
+From **1.28.0**: a minor release, no schema change, no API break.
+
+```bash
+composer update nowo-tech/api-studio-bundle
+```
+
+**New route.** `nowo_api_studio_io_import_openapi_new` (`{ui.path}/workspaces/import/openapi`, GET and POST) imports an
+OpenAPI document into a new workspace. It is mapped to `workspace.create` in `ApiStudioRouteActions` (and has a
+`nowo_api_studio_scoped_*` twin with `scope.path`). A host that keeps its own list of the bundle's routes — route-based
+listeners for plan limits, firewall or `access_control` rules, route tests — adds it there: it creates a workspace
+**and** a service. Inside the transaction, after `ApiWorkspaceCreatedEvent`, the import is checked as
+`workspace.import` **on the new workspace**: a permission checker that grants the creator's rights only from
+`ApiWorkspaceCreatedCommittedEvent` (after the commit) refuses it (403, nothing kept); grant them from
+`ApiWorkspaceCreatedEvent`, or decide `workspace.import` from the tenant-level role. The request's memoised visible
+ids are read again before that check (`ApiStudioAuthorization::forgetScope()`). On this route
+`ApiWorkspaceCreatedEvent` fires before the `workspace.import` check and the import, so a refused check, a refused
+limit or a failed import rolls back what its listeners wrote: keep side effects outside the transaction (mails,
+queues, caches, other connections) on `ApiWorkspaceCreatedCommittedEvent`. The page logs an unexpected failure at
+warning level (exception class and route) on the controller's logger.
+
+**Dashboard.** Without any workspace the page renders the empty state (block `as_dashboard_empty`) instead of the KPI
+tiles and the workbench. An override of `dashboard/index.html.twig` that replaces `nowo_ui_dashboard_cards` keeps
+working; to keep only the bundle's empty state, drop an override that drew its own. The workspaces card title moved
+from `dashboard.projects` to `dashboard.workspaces`: move an override of that key to the new one.
+
+**Tree filter.** The *Filter endpoints* field of the tree is rendered only while the tree lists an endpoint. To keep it
+on every page:
+
+```yaml
+nowo_api_studio:
+    ui:
+        tree_filter: always   # default auto
+```
+
+A CSS rule that hid the field on an empty tree can go.
+
+**Wording.** es / fr / pt now say the full name (*Espacios de trabajo*, *Espaces de travail*, *Espaços de trabalho*) for
+`nav.workspaces`, `dashboard.stat.workspaces` and `action.new_workspace`: drop translation overrides that only did
+that.
 
 ## To 1.28.0
 

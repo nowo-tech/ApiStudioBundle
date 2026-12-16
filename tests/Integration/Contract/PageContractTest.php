@@ -187,6 +187,8 @@ final class PageContractTest extends PageContractTestCase
         $twig->addExtension(new ApiStudioFormsExtension(ApiStudioPageFixtures::formFactory()));
         $twig->addExtension(new LocaleTabsTwigExtension(['es', 'en'], 'en', true));
         $twig->addFunction(new TwigFunction('api_studio_nav_tree', ApiStudioPageFixtures::navigationTree(...)));
+        // 1.29 `ui.tree_filter: auto`: the fixture tree lists endpoints.
+        $twig->addFunction(new TwigFunction('api_studio_tree_filter_shown', static fn (array $tree): bool => $tree !== []));
         $twig->addFunction(new TwigFunction('api_studio_method_class', static fn (string $method): string => 'as-method-' . strtolower($method)));
         $twig->addFunction(new TwigFunction('api_studio_var', static fn (string $key): string => '{{' . $key . '}}'));
         $twig->addFunction(new TwigFunction('nowo_api_studio_scripts_enabled', static fn (): bool => true));

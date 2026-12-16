@@ -82,7 +82,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Import OpenAPI without a workspace** (route `nowo_api_studio_io_import_openapi_new`, `GET|POST
+  {ui.path}/workspaces/import/openapi`): uploads an OpenAPI 3 / Swagger 2 document and creates a workspace named after
+  its `info.title` (control characters removed, whitespace collapsed, at most 128 characters; `Imported API` without a
+  title), with the configured environments and the imported service. Gates: `workspace.create` (route action), then
+  `workspace.import` on the new workspace, asked inside the transaction after `ApiWorkspaceCreatedEvent` (refused:
+  403). The same hooks as the creation page and the imports run: `ApiWorkspaceCreatedEvent` (inside the transaction),
+  `ApiWorkspaceCreatedCommittedEvent` (after the commit), `ApiServiceCreateCheckEvent` (source `import_openapi`; refused:
+  the page again, 422). Same form (file types, 8 MB, CSRF) and parser (node budget, `openapi` / `swagger` root key) as
+  the workspace imports; an invalid document is refused before anything is written. Creation and import are one
+  transaction: on any failure no workspace, service or endpoint remains, and the entities of the failed unit are
+  detached from the entity manager (never cleared). The slug is the first free one of the tenant and scope (`_2`,
+  `_3`…); another request that takes it meanwhile answers 409 with `X-Conflict-Code: CONFLICT_001` and `Retry-After`
+  (REQ-RUNTIME-003), the retry picks a new one. Only a violation of the workspace's slug index answers that 409;
+  any other unique violation rolls back and answers 422 (`import.error`). The free slug is looked up among the exact
+  candidates (`<slug>`, `<slug>_2` … `<slug>_10000`, in batches of 200); when all of them are taken the page answers
+  422 with `import.error.slug_exhausted` (rename the document's title) instead of a conflict that would repeat. Any
+  other failure is logged at warning level (exception class and route only, no document content) before the 422.
+- **Dashboard empty state**: without any workspace the dashboard shows no KPI tiles and no workbench (tree and filter),
+  only one *Workspaces* card: what API Studio is (`dashboard.empty.intro`) and, in its header, the creates the viewer
+  may use (*New workspace*, *Import OpenAPI*: the same routes and gates as the header's actions); without any of them,
+  who can create the first workspace (`dashboard.empty.ask`). Overridable block `as_dashboard_empty`; template variable
+  `emptyActions`; `ApiStudioPageFactory::dashboardEmptyActions()`.
+- **`ui.tree_filter`** (`auto` | `always`, default `auto`): the tree's *Filter endpoints* field is rendered only while
+  the tree lists at least one endpoint; `always` keeps it on every page. Twig function `api_studio_tree_filter_shown()`.
+- `ApiStudioAuthorization::forgetScope()`: drops the request's memoised scope (visible ids read before a workspace the
+  request created existed).
+- `OpenApiImporter::parse()`, `importDocument()` and `workspaceName()` (`import()` is `parse()` + `importDocument()`).
+- Translation keys `dashboard.workspaces`, `dashboard.empty.intro`, `dashboard.empty.ask`, `action.import_openapi`,
+  `import.openapi.new_title`, `import.openapi.new_help`, `import.error.slug_exhausted` in the 7 locales.
+
 ### Changed
+
+- The dashboard card that lists the workspaces is titled *Workspaces* (`dashboard.workspaces`; `dashboard.projects` is
+  no longer used and stays in the catalogues for overrides).
+- One full name for workspaces in every locale: `nav.workspaces`, `dashboard.stat.workspaces` and
+  `action.new_workspace` say *Espacios de trabajo* / *Nuevo espacio de trabajo* (es), *Espaces de travail* / *Nouvel
+  espace de travail* (fr), *Espaços de trabalho* / *Novo espaço de trabalho* (pt) instead of the short forms (de, it,
+  nl and en already did).
+- The dashboard shows no KPI tiles while there is no workspace (`ApiStudioPageFactory::dashboard()` with 0
+  workspaces returns no tiles).
 
 - Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
 

@@ -22,6 +22,7 @@ theme.toggle: Toggle dark / light theme
 theme.light: Light
 theme.dark: Dark
 dashboard.projects: Projects
+dashboard.workspaces: Workspaces
 env.default: default
 action.save: Save
 action.cancel: Cancel
@@ -81,6 +82,8 @@ dashboard.stat.workspaces: Workspaces
 dashboard.stat.services: Services
 dashboard.stat.endpoints: Endpoints
 dashboard.recent_workspaces: Workspaces
+dashboard.empty.intro: 'API Studio documents and tests APIs: each workspace holds services (REST, SOAP or GraphQL), their endpoints and environments, and a console to send requests.'
+dashboard.empty.ask: 'There is no workspace yet. Someone who may create workspaces here can create the first one.'
 section.services: Services
 section.environments: Environments
 section.endpoints: Endpoints
@@ -116,6 +119,7 @@ action.add: Add
 action.edit: Edit
 action.export: Export
 action.import: Import
+action.import_openapi: 'Import OpenAPI'
 action.delete: Delete
 action.close: Close
 action.view_all: View all
@@ -173,12 +177,15 @@ import.submit: Import
 import.help: Upload JSON, YAML, or .env (variables only). OpenAPI 3.x and Swagger 2.0 supported for API import.
 import.error: Import failed. Check file format and try again.
 import.error.busy: 'Someone else is changing this workspace: try again in a moment.'
+import.error.slug_exhausted: 'Too many workspaces already have this name: rename the document''s title (info.title) and try again.'
 limit.service_create_denied: 'This service was not created: a limit of your account was reached. Nothing was saved.'
 limit.request_run_denied: 'This request was not sent: a limit of your account was reached.'
 limit.workspace_move_denied: 'This workspace was not moved: a limit of the account was reached. Nothing was changed.'
 import.openapi.title: Import OpenAPI / Swagger
 import.openapi.service_title: Import OpenAPI into service
 import.openapi.service_short: Import OpenAPI
+import.openapi.new_title: 'Import OpenAPI into a new workspace'
+import.openapi.new_help: 'Upload an OpenAPI 3 or Swagger 2 document (JSON or YAML): a new workspace named after its title (info.title) is created with the imported service. If the import fails, no workspace is created.'
 import.postman.title: Import Postman collection
 import.postman.service_title: Import Postman into service
 import.postman.service_short: Import Postman

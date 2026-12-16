@@ -11,7 +11,7 @@ page.edit_environment: Editar entorno
 page.new_endpoint: Nuevo endpoint
 page.edit_endpoint: Editar endpoint
 nav.dashboard: Panel
-nav.workspaces: Espacios
+nav.workspaces: Espacios de trabajo
 nav.rail: Navegación principal
 nav.toggle: Alternar navegación
 sidebar.endpoints: Endpoints
@@ -22,6 +22,7 @@ theme.toggle: Alternar tema claro / oscuro
 theme.light: Claro
 theme.dark: Oscuro
 dashboard.projects: Proyectos
+dashboard.workspaces: Espacios de trabajo
 env.default: predeterminado
 action.save: Guardar
 action.cancel: Cancelar
@@ -77,10 +78,12 @@ variables.service_scope: Todos los endpoints de este servicio heredan las variab
 variables.manage: Gestiona valores por entorno en
 field.description: Descripción
 dashboard.subtitle: Gestiona, documenta y prueba tus APIs REST, SOAP y GraphQL.
-dashboard.stat.workspaces: Espacios
+dashboard.stat.workspaces: Espacios de trabajo
 dashboard.stat.services: Servicios
 dashboard.stat.endpoints: Endpoints
 dashboard.recent_workspaces: Espacios de trabajo
+dashboard.empty.intro: 'API Studio documenta y prueba APIs: cada espacio de trabajo reúne servicios (REST, SOAP o GraphQL), sus endpoints y entornos, y una consola para enviar peticiones.'
+dashboard.empty.ask: 'Aún no hay espacios de trabajo. Quien pueda crear espacios de trabajo aquí puede crear el primero.'
 section.services: Servicios
 section.environments: Entornos
 section.endpoints: Endpoints
@@ -108,7 +111,7 @@ field.key: Clave
 field.value: Valor
 field.secret: Secreto
 field.variables: Variables
-action.new_workspace: Nuevo espacio
+action.new_workspace: Nuevo espacio de trabajo
 action.new_service: Nuevo servicio
 action.new_environment: Nuevo entorno
 action.new_endpoint: Nuevo endpoint
@@ -116,6 +119,7 @@ action.add: Añadir
 action.edit: Editar
 action.export: Exportar
 action.import: Importar
+action.import_openapi: 'Importar OpenAPI'
 action.delete: Eliminar
 action.close: Cerrar
 action.view_all: Ver todo
@@ -173,12 +177,15 @@ import.submit: Importar
 import.help: Sube JSON, YAML o .env (solo variables). OpenAPI 3.x y Swagger 2.0 para importar APIs.
 import.error: Error al importar. Revisa el formato del archivo.
 import.error.busy: 'Otra persona está cambiando este espacio de trabajo: inténtalo de nuevo en un momento.'
+import.error.slug_exhausted: 'Ya hay demasiados espacios de trabajo con este nombre: cambia el título del documento (info.title) e inténtalo de nuevo.'
 limit.service_create_denied: 'No se ha creado el servicio: se ha alcanzado un límite de tu cuenta. No se ha guardado nada.'
 limit.request_run_denied: 'No se ha enviado la petición: se ha alcanzado un límite de tu cuenta.'
 limit.workspace_move_denied: 'No se ha movido el espacio de trabajo: se ha alcanzado un límite de la cuenta. No se ha cambiado nada.'
 import.openapi.title: Importar OpenAPI / Swagger
 import.openapi.service_title: Importar OpenAPI al servicio
 import.openapi.service_short: Importar OpenAPI
+import.openapi.new_title: 'Importar OpenAPI en un nuevo espacio de trabajo'
+import.openapi.new_help: 'Sube un documento OpenAPI 3 o Swagger 2 (JSON o YAML): se crea un espacio de trabajo con el nombre de su título (info.title) y el servicio importado. Si la importación falla, no se crea ningún espacio de trabajo.'
 import.postman.title: Importar colección Postman
 import.postman.service_title: Importar Postman al servicio
 import.postman.service_short: Importar Postman
