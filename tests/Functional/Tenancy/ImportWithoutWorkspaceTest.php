@@ -28,6 +28,7 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\DomCrawler\Field\FileFormField;
+use Symfony\Component\DomCrawler\Field\InputFormField;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
@@ -320,7 +321,9 @@ final class ImportWithoutWorkspaceTest extends WebTestCase
     {
         $crawler = $this->client->request('GET', self::URL);
         $form    = $crawler->filter('form[name="import_file_form"]')->form();
-        $form['import_file_form[_token]']->setValue('forged');
+        $token   = $form['import_file_form[_token]'];
+        self::assertInstanceOf(InputFormField::class, $token);
+        $token->setValue('forged');
         $upload = $form['import_file_form[file]'];
         self::assertInstanceOf(FileFormField::class, $upload);
         $upload->upload(self::FIXTURES . 'openapi.json');

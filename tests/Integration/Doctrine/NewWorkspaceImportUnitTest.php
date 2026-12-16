@@ -51,10 +51,10 @@ final class NewWorkspaceImportUnitTest extends TestCase
             $service = (new ApiService('Billing', 'billing'))->setWorkspace($workspace);
             $this->manager->persist($service);
 
-            return 'imported';
+            return $service->getSlug();
         });
 
-        self::assertSame('imported', $result);
+        self::assertSame('billing', $result);
         self::assertSame(1, $created);
         self::assertSame('billing_api', $workspace->getSlug());
         self::assertSame(0, $this->manager->getConnection()->getTransactionNestingLevel());
@@ -88,6 +88,7 @@ final class NewWorkspaceImportUnitTest extends TestCase
         $service   = (new ApiService('Half', 'half'))->setWorkspace($workspace);
         $failure   = new RuntimeException('Broken file.');
 
+        $caught = null;
         try {
             NewWorkspaceImportUnit::run($this->manager, $workspace, static function (): void {
             }, function () use ($service, $failure): void {
@@ -95,10 +96,10 @@ final class NewWorkspaceImportUnitTest extends TestCase
 
                 throw $failure;
             });
-            self::fail('The failure is rethrown.');
         } catch (RuntimeException $e) {
-            self::assertSame($failure, $e);
+            $caught = $e;
         }
+        self::assertSame($failure, $caught);
 
         $connection = $this->manager->getConnection();
         self::assertSame(0, $connection->getTransactionNestingLevel());
