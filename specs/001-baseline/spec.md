@@ -156,7 +156,7 @@ Areas introduced by releases after the baseline review; each requirement names t
 
 ## Success Criteria
 
-- **SC-001**: **356/356** production files under `src/` mapped in [`code-inventory.md`](code-inventory.md) (audited 2026-12-03, 1.27.0; `find src -type f ! -name '*.test.ts' | wc -l`).
+- **SC-001**: **363/363** production files under `src/` mapped in [`code-inventory.md`](code-inventory.md) (audited 2026-12-17, 1.29.0; `find src -type f ! -name '*.test.ts' | wc -l`).
 - **SC-002**: Config matches `Configuration.php` and [`docs/CONFIGURATION.md`](../../docs/CONFIGURATION.md).
 - **SC-003**: PHPUnit + PHPStan pass; PHP line coverage ≥ 99% of every `src/` class (CI gate, REQ-TEST-003); page contract test green; Playwright happy path in the demo.
 
