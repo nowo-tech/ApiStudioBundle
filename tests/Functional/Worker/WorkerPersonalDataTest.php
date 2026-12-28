@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\ApiStudioBundle\Tests\Functional\Worker;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -61,7 +62,7 @@ final class WorkerPersonalDataTest extends TestCase
         $connection = $studio->getConnection();
         $endpointId = $this->seed($studio);
         foreach (['alice', 'bob'] as $user) {
-            $this->insert($connection, $endpointId, 'u:' . $user, 'https://api.example.test/' . $user, '2026-11-25 10:00:00');
+            $this->insert($connection, $endpointId, 'u:' . $user, 'https://api.example.test/' . $user, $this->recent());
         }
         for ($i = 0; $i < 25; ++$i) {
             $this->insert($connection, $endpointId, 'u:alice', 'https://api.example.test/expired', '2001-01-01 00:00:00');
@@ -82,7 +83,7 @@ final class WorkerPersonalDataTest extends TestCase
                 self::assertSame(0, (int) $connection->fetchOne("SELECT COUNT(*) FROM api_studio_request_history WHERE request_url LIKE '%expired'"), 'round ' . $round);
             }
 
-            $this->insert($connection, $endpointId, 'u:carol', 'https://api.example.test/carol', '2026-11-25 10:00:00');
+            $this->insert($connection, $endpointId, 'u:carol', 'https://api.example.test/carol', $this->recent());
             self::assertSame(1, $eraser->erase('u:carol')->historyRowsDeleted, 'round ' . $round);
 
             $user  = $round % 2 === 0 ? 'alice' : 'bob';
@@ -130,6 +131,12 @@ final class WorkerPersonalDataTest extends TestCase
         $studio->clear();
 
         return $id;
+    }
+
+    /** Inside the kernel's 30-day history retention whatever the date today is. */
+    private function recent(): string
+    {
+        return (new DateTimeImmutable('-1 day'))->format('Y-m-d H:i:s');
     }
 
     private function insert(Connection $connection, int $endpointId, string $actor, string $url, string $executedAt): void
