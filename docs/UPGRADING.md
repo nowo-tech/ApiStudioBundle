@@ -209,6 +209,13 @@ CREATE INDEX api_studio_idx_history_actor_endpoint ON api_studio_request_history
 CREATE INDEX IF NOT EXISTS IDX_11E70A9F21AF7E36 ON api_studio_request_history (endpoint_id);
 ```
 
+The test `tests/Database/ForeignKeyIndexOrderDdlTest.php` rebuilds the 1.29 indexes, runs these statements and checks
+that the schema diff is empty afterwards and both keys are enforced (MySQL 8.4 and 9.7, MariaDB 11.4, PostgreSQL 16,
+SQLite).
+
+Rollback (1.29): the same statements with the old indexes, `api_studio_idx_folder_service_parent (service_id,
+parent_id, sort_order)` and `api_studio_idx_history_endpoint_actor (endpoint_id, executed_by, executed_at)`.
+
 #### History index left by a scope switch
 
 With `history.scope: endpoint` and the index still there, drop it; nothing replaces it (the per-user index of 1.30 is
@@ -236,13 +243,6 @@ CREATE INDEX IF NOT EXISTS IDX_11E70A9F21AF7E36 ON api_studio_request_history (e
 The `executed_by` column and `api_studio_idx_history_actor` stay: the personal-data erasure and export still read the
 rows stored with the `user` scope. A schema diff keeps proposing to drop both, as it did before 1.30; leave those
 statements out of your migration unless you no longer need the stored actor ids.
-
-The test `tests/Database/ForeignKeyIndexOrderDdlTest.php` rebuilds the 1.29 indexes, runs these statements and checks
-that the schema diff is empty afterwards and both keys are enforced (MySQL 8.4 and 9.7, MariaDB 11.4, PostgreSQL 16,
-SQLite).
-
-Rollback (1.29): the same statements with the old indexes, `api_studio_idx_folder_service_parent (service_id,
-parent_id, sort_order)` and `api_studio_idx_history_endpoint_actor (endpoint_id, executed_by, executed_at)`.
 
 ## To 1.29.0
 
