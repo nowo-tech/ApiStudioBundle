@@ -47,7 +47,7 @@ final class FolderMappingTest extends TestCase
         self::assertStringContainsString('CREATE TABLE api_studio_folder', $sql);
         self::assertStringContainsString('folder_id', $sql);
         self::assertStringContainsString('api_studio_idx_endpoint_folder', $sql);
-        self::assertStringContainsString('api_studio_idx_folder_service_parent', $sql);
+        self::assertStringContainsString('api_studio_idx_folder_parent_service', $sql);
     }
 
     public function testMysqlCreatorColumnIsBinaryNoPad(): void

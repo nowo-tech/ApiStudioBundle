@@ -30,6 +30,20 @@ services:
     networks:
       - api-studio-bundle-network
 
+  # 1.30: MySQL 9.7 (foreign keys checked in the SQL layer) for the foreign key index order test.
+  mysql97:
+    image: mysql:9.7
+    profiles: ["db"]
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_DATABASE: api_studio
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      retries: 30
+    networks:
+      - api-studio-bundle-network
+
   mariadb:
     image: mariadb:11.4
     profiles: ["db"]

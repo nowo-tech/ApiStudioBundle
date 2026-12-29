@@ -176,7 +176,11 @@ final class TablePrefixSubscriber
     /**
      * `nowo_api_studio.history.scope: user`: who executed each request (opaque actor id), and an index for the
      * per-user list of an endpoint. 1.24: the actor id compares exactly (binary NO PAD collation on MySQL / MariaDB,
-     * audit LQ) and has its own index for the GDPR erasure and export (`idx_history_actor`).
+     * audit LQ) and has its own index for the GDPR erasure and export (`idx_history_actor`). 1.30: the per-user index
+     * starts with `executed_by` (`idx_history_actor_endpoint`), so the first index led by the `endpoint_id` foreign key
+     * is its single-column one: MySQL 9.7 skips the child-side foreign key check when that first index is composite and
+     * the row has NULL in a later column of it (up to 1.29, `idx_history_endpoint_actor (endpoint_id, executed_by,
+     * executed_at)` and an anonymous run, `executed_by` NULL).
      *
      * @param ClassMetadata<object> $metadata
      */
@@ -190,7 +194,7 @@ final class TablePrefixSubscriber
         /** @var array<string, mixed> $table */
         $table                                 = $metadata->table;
         $indexes                               = is_array($table['indexes'] ?? null) ? $table['indexes'] : [];
-        $indexes['idx_history_endpoint_actor'] = ['columns' => ['endpoint_id', 'executed_by', 'executed_at']];
+        $indexes['idx_history_actor_endpoint'] = ['columns' => ['executed_by', 'endpoint_id', 'executed_at']];
         $indexes['idx_history_actor']          = ['columns' => ['executed_by', 'id']];
         $table['indexes']                      = $indexes;
         $metadata->setPrimaryTable($table);

@@ -234,6 +234,15 @@ jobs:
         ports: ['3306:3306']
         options: >-
           --health-cmd="mysqladmin ping -h 127.0.0.1" --health-interval=5s --health-timeout=5s --health-retries=30
+      # 1.30: MySQL 9.7 checks foreign keys in the SQL layer (innodb_native_foreign_keys=OFF).
+      mysql97:
+        image: ${{ needs.changes.outputs.mode != 'light' && 'mysql:9.7' || '' }}
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_DATABASE: api_studio
+        ports: ['3308:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1" --health-interval=5s --health-timeout=5s --health-retries=30
       mariadb:
         image: ${{ needs.changes.outputs.mode != 'light' && 'mariadb:11.4' || '' }}
         env:
@@ -285,6 +294,7 @@ jobs:
         if: env.HEAVY == 'true'
         env:
           AS_MYSQL_URL: mysql://root@127.0.0.1:3306/api_studio?serverVersion=8.4.0
+          AS_MYSQL97_URL: mysql://root@127.0.0.1:3308/api_studio?serverVersion=9.7.0
           AS_MARIADB_URL: mysql://root@127.0.0.1:3307/api_studio?serverVersion=11.4.2-MariaDB
           AS_POSTGRES_URL: pgsql://postgres@127.0.0.1:5432/api_studio?serverVersion=16
         run: vendor/bin/phpunit --testsuite Database --no-coverage --fail-on-skipped
@@ -294,6 +304,7 @@ jobs:
         if: env.HEAVY == 'true' && matrix.deps == 'DBAL 4'
         env:
           AS_MYSQL_URL: mysql://root@127.0.0.1:3306/api_studio?serverVersion=8.4.0
+          AS_MYSQL97_URL: mysql://root@127.0.0.1:3308/api_studio?serverVersion=9.7.0
           AS_MARIADB_URL: mysql://root@127.0.0.1:3307/api_studio?serverVersion=11.4.2-MariaDB
           AS_POSTGRES_URL: pgsql://postgres@127.0.0.1:5432/api_studio?serverVersion=16
         run: vendor/bin/phpunit --testsuite SearchKitDatabase --no-coverage --fail-on-skipped

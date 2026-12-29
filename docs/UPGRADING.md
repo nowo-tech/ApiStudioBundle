@@ -4,6 +4,8 @@
 
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020)
 - [From 1.0.19 to 1.0.20](#from-1019-to-1020-1)
+- [To 1.30.0](#to-1300)
+  - [Folder and history indexes (MySQL 9.7 foreign key check)](#folder-and-history-indexes-mysql-97-foreign-key-check)
 - [To 1.29.0](#to-1290)
 - [To 1.28.0](#to-1280)
 - [To 1.27.0](#to-1270)
@@ -102,6 +104,99 @@ No breaking changes. **No application upgrade steps.**
 ```bash
 composer update nowo-tech/api-studio-bundle
 ```
+
+## To 1.30.0
+
+From **1.29.0**: `composer update nowo-tech/api-studio-bundle`. No configuration change, no API break. With
+`folders.enabled: true` or `history.scope: user`, one index changes per table (below); run the statements once per
+database. With both off there is nothing to do.
+
+```bash
+composer update nowo-tech/api-studio-bundle
+```
+
+### Folder and history indexes (MySQL 9.7 foreign key check)
+
+MySQL 9.7 checks foreign keys in the SQL layer (`innodb_native_foreign_keys=OFF` by default) and skips the child-side
+check when the first index led by the foreign key column is composite and the written row has NULL in a later column
+of it. Up to 1.29 two indexes had that shape:
+
+- `folder.service_id`: `api_studio_idx_folder_service_parent (service_id, parent_id, sort_order)`; a top-level folder
+  (`parent_id` NULL) could be written for a service that does not exist;
+- `request_history.endpoint_id` with `history.scope: user`: `api_studio_idx_history_endpoint_actor (endpoint_id,
+  executed_by, executed_at)`; a run without an actor (`executed_by` NULL) could be written for a missing endpoint.
+
+MySQL 8.x, MariaDB, PostgreSQL and SQLite always enforced both keys. 1.30 replaces them with
+`api_studio_idx_folder_parent_service (parent_id, service_id, sort_order)` (the children of a folder, or the root
+folders of a service, in tree order) and `api_studio_idx_history_actor_endpoint (executed_by, endpoint_id,
+executed_at)` (the last runs of a user on an endpoint); the first index led by each foreign key is then its
+single-column one (`IDX_A1E4B7ACED5CA9E6` on `folder.service_id`, `IDX_11E70A9F21AF7E36` on
+`request_history.endpoint_id`, which Doctrine already created next to the composite index; MySQL used the composite
+one, created first). Every other foreign key of the bundle was checked (the test suite writes an orphan row
+for each on a fresh schema, every option off and on, on MySQL 8.4 and 9.7, MariaDB 11.4, PostgreSQL 16 and SQLite).
+
+The statements use the default `api_studio_` prefix. With another `table_prefix`, prefix the tables and the named
+indexes the same way and take the names of the single-column indexes from `doctrine:schema:update --dump-sql`
+(Doctrine derives them from the table name). Run only the statements of the tables you have (`folder` with folders on,
+the history statements with `history.scope: user`). `doctrine:migrations:diff` generates the same change (a `DROP
+INDEX` and a `CREATE INDEX` per table; the test below runs the schema diff of a 1.29 schema too).
+
+**1. Look for orphan rows** (rows such a server accepted). Run these before and after the change; they must return no
+row:
+
+```sql
+SELECT f.id, f.service_id FROM api_studio_folder f LEFT JOIN api_studio_service s ON s.id = f.service_id WHERE s.id IS NULL;
+SELECT h.id, h.endpoint_id FROM api_studio_request_history h LEFT JOIN api_studio_endpoint e ON e.id = h.endpoint_id WHERE e.id IS NULL;
+```
+
+A folder of no service and a run of no endpoint are shown nowhere; delete them (the folders' subfolders belong to the
+same missing service; endpoints in them keep their `folder_id` set to NULL through its `ON DELETE SET NULL`):
+
+```sql
+UPDATE api_studio_folder SET parent_id = NULL WHERE service_id NOT IN (SELECT id FROM api_studio_service);
+DELETE FROM api_studio_folder WHERE service_id NOT IN (SELECT id FROM api_studio_service);
+DELETE FROM api_studio_request_history WHERE endpoint_id NOT IN (SELECT id FROM api_studio_endpoint);
+```
+
+**2. Change the indexes.**
+
+MySQL / MariaDB:
+
+```sql
+ALTER TABLE api_studio_folder DROP INDEX api_studio_idx_folder_service_parent, ADD INDEX api_studio_idx_folder_parent_service (parent_id, service_id, sort_order);
+ALTER TABLE api_studio_request_history DROP INDEX api_studio_idx_history_endpoint_actor, ADD INDEX api_studio_idx_history_actor_endpoint (executed_by, endpoint_id, executed_at);
+```
+
+If `SHOW INDEX FROM api_studio_folder WHERE Key_name = 'IDX_A1E4B7ACED5CA9E6';` (or the same for
+`api_studio_request_history` and `IDX_11E70A9F21AF7E36`) lists no row (MySQL then refuses the statement above with
+error 1553, an index needed by a foreign key), use instead, in one statement per table so the foreign key always has
+an index:
+
+```sql
+ALTER TABLE api_studio_folder ADD INDEX IDX_A1E4B7ACED5CA9E6 (service_id), DROP INDEX api_studio_idx_folder_service_parent, ADD INDEX api_studio_idx_folder_parent_service (parent_id, service_id, sort_order);
+ALTER TABLE api_studio_request_history ADD INDEX IDX_11E70A9F21AF7E36 (endpoint_id), DROP INDEX api_studio_idx_history_endpoint_actor, ADD INDEX api_studio_idx_history_actor_endpoint (executed_by, endpoint_id, executed_at);
+```
+
+Do not only add a single-column index next to the composite one: MySQL keeps the order of creation among plain
+indexes, so the composite one stays first.
+
+PostgreSQL / SQLite:
+
+```sql
+DROP INDEX api_studio_idx_folder_service_parent;
+CREATE INDEX api_studio_idx_folder_parent_service ON api_studio_folder (parent_id, service_id, sort_order);
+CREATE INDEX IF NOT EXISTS IDX_A1E4B7ACED5CA9E6 ON api_studio_folder (service_id);
+DROP INDEX api_studio_idx_history_endpoint_actor;
+CREATE INDEX api_studio_idx_history_actor_endpoint ON api_studio_request_history (executed_by, endpoint_id, executed_at);
+CREATE INDEX IF NOT EXISTS IDX_11E70A9F21AF7E36 ON api_studio_request_history (endpoint_id);
+```
+
+The test `tests/Database/ForeignKeyIndexOrderDdlTest.php` rebuilds the 1.29 indexes, runs these statements and checks
+that the schema diff is empty afterwards and both keys are enforced (MySQL 8.4 and 9.7, MariaDB 11.4, PostgreSQL 16,
+SQLite).
+
+Rollback (1.29): the same statements with the old indexes, `api_studio_idx_folder_service_parent (service_id,
+parent_id, sort_order)` and `api_studio_idx_history_endpoint_actor (endpoint_id, executed_by, executed_at)`.
 
 ## To 1.29.0
 

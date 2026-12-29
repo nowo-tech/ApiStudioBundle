@@ -23,10 +23,15 @@ use function count;
  * Mapped only when folders are enabled ({@see TablePrefixSubscriber} turns the class into
  * a mapped superclass otherwise, so the schema stays exactly 1.13's). Row-versioned since 1.23: the edit form saves
  * only on the version it was rendered from ({@see RowVersionedInterface}).
+ *
+ * 1.30: the tree index starts with `parent_id` (NOT NULL `service_id` and `sort_order` after it), so the first index led
+ * by `service_id` is its single-column foreign key index. MySQL 9.7 (`innodb_native_foreign_keys=OFF`) skips the
+ * child-side foreign key check when that first index is composite and the row has NULL in a later column of it: up to
+ * 1.29, `idx_folder_service_parent (service_id, parent_id, sort_order)` let a top-level folder point at no service.
  */
 #[ORM\Entity(repositoryClass: ApiFolderRepository::class)]
 #[ORM\Table(name: 'folder')]
-#[ORM\Index(name: 'idx_folder_service_parent', columns: ['service_id', 'parent_id', 'sort_order'])]
+#[ORM\Index(name: 'idx_folder_parent_service', columns: ['parent_id', 'service_id', 'sort_order'])]
 class ApiFolder implements RowVersionedInterface
 {
     use RowVersionTrait;

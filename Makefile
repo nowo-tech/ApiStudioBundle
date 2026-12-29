@@ -29,7 +29,7 @@ help:
 	@echo "  test          Run PHPUnit tests"
 	@echo "  test-coverage Run PHPUnit with code coverage"
 	@echo "  test-ts       TypeScript type check (tsc --noEmit) + Vitest"
-	@echo "  test-with-db  Real-database race suite (MySQL 8.4, MariaDB 11.4, PostgreSQL 16 containers; REQ-RUNTIME-003)"
+	@echo "  test-with-db  Real-database race suite (MySQL 8.4 and 9.7, MariaDB 11.4, PostgreSQL 16 containers; REQ-RUNTIME-003)"
 	@echo "  test-coverage-with-db  Real-database race suite (CI Databases job) with coverage text (REQ-TEST-005)"
 	@echo "  cs-check      Check code style"
 	@echo "  cs-fix        Fix code style"
@@ -92,22 +92,24 @@ test: ensure-up
 
 # 1.17 REQ-RUNTIME-003: two-connection races on real MySQL 8.4 / MariaDB 11.4 / PostgreSQL 16 (none may be skipped).
 db-up: ensure-up
-	$(COMPOSE) --profile db up -d --wait mysql mariadb postgres
+	$(COMPOSE) --profile db up -d --wait mysql mysql97 mariadb postgres
 
 test-with-db: db-up
 	$(COMPOSE) exec -e AS_MYSQL_URL='mysql://root@mysql:3306/api_studio?serverVersion=8.4.0' \
+		-e AS_MYSQL97_URL='mysql://root@mysql97:3306/api_studio?serverVersion=9.7.0' \
 		-e AS_MARIADB_URL='mysql://root@mariadb:3306/api_studio?serverVersion=11.4.2-MariaDB' \
 		-e AS_POSTGRES_URL='pgsql://postgres@postgres:5432/api_studio?serverVersion=16' \
 		$(SERVICE_PHP) vendor/bin/phpunit --testsuite Database,SearchKitDatabase --no-coverage --fail-on-skipped
 
 test-coverage-with-db: db-up
 	$(COMPOSE) exec -e AS_MYSQL_URL='mysql://root@mysql:3306/api_studio?serverVersion=8.4.0' \
+		-e AS_MYSQL97_URL='mysql://root@mysql97:3306/api_studio?serverVersion=9.7.0' \
 		-e AS_MARIADB_URL='mysql://root@mariadb:3306/api_studio?serverVersion=11.4.2-MariaDB' \
 		-e AS_POSTGRES_URL='pgsql://postgres@postgres:5432/api_studio?serverVersion=16' \
 		$(SERVICE_PHP) vendor/bin/phpunit --testsuite Database --coverage-text --fail-on-skipped
 
 db-down:
-	$(COMPOSE) --profile db stop mysql mariadb postgres
+	$(COMPOSE) --profile db stop mysql mysql97 mariadb postgres
 
 test-coverage: ensure-up
 	$(COMPOSE) exec $(SERVICE_PHP) composer test-coverage | tee coverage-php.txt
