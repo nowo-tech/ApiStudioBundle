@@ -555,6 +555,7 @@ final class EntityManagerBoundarySubscriber implements EventSubscriberInterface
             }
         }
         foreach ($popped as $started) {
+            // @igor-ignore - Removal half of the push in onKernelRequest(): popped at finish_request / terminate, so bounded to the requests in flight.
             unset($this->requests[$started]);
         }
         // @igor-ignore - Frames restored at the end of the enclosing request (no request data).
