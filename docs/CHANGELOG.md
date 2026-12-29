@@ -97,7 +97,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   single-column one. A new test writes an orphan row for every foreign key of a fresh schema (every option off and on)
   and expects a refusal, on SQLite and, in the "Databases" CI job, MySQL 8.4, MySQL 9.7 (new service), MariaDB 11.4 and
   PostgreSQL 16, and checks the server's key order on MySQL / MariaDB. Existing databases: run the statements and the
-  orphan check queries of [UPGRADING › To 1.30.0](UPGRADING.md#to-1300); a second test rebuilds the 1.29 indexes,
+  orphan check queries of [UPGRADING › To 1.30.0](UPGRADING.md#to-1300). The history step depends on the index
+  `idx_history_endpoint_actor` existing, not on the current `history.scope`: a host that switched back to `endpoint`
+  still has it and drops it. A second test rebuilds the 1.29 indexes,
   runs them (and the schema diff) and expects an empty diff and enforced keys on the same five servers.
 
 ## [1.29.0] - 2026-12-16

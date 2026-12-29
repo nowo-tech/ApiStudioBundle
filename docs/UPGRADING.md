@@ -108,8 +108,9 @@ composer update nowo-tech/api-studio-bundle
 ## To 1.30.0
 
 From **1.29.0**: `composer update nowo-tech/api-studio-bundle`. No configuration change, no API break. With
-`folders.enabled: true` or `history.scope: user`, one index changes per table (below); run the statements once per
-database. With both off there is nothing to do.
+`folders.enabled: true`, one index of `folder` changes; a `request_history` table that has the index
+`api_studio_idx_history_endpoint_actor` (created with `history.scope: user`, whatever the scope is now) changes too.
+Run the statements below once per database. With folders off and no such index there is nothing to do.
 
 ```bash
 composer update nowo-tech/api-studio-bundle
@@ -123,8 +124,10 @@ of it. Up to 1.29 two indexes had that shape:
 
 - `folder.service_id`: `api_studio_idx_folder_service_parent (service_id, parent_id, sort_order)`; a top-level folder
   (`parent_id` NULL) could be written for a service that does not exist;
-- `request_history.endpoint_id` with `history.scope: user`: `api_studio_idx_history_endpoint_actor (endpoint_id,
-  executed_by, executed_at)`; a run without an actor (`executed_by` NULL) could be written for a missing endpoint.
+- `request_history.endpoint_id`, once `history.scope: user` was used: `api_studio_idx_history_endpoint_actor
+  (endpoint_id, executed_by, executed_at)`; a run without an actor (`executed_by` NULL) could be written for a missing
+  endpoint. Switching back to `history.scope: endpoint` keeps the index and the `executed_by` column, and every new run
+  then has `executed_by` NULL, so MySQL 9.7 never checks the key.
 
 MySQL 8.x, MariaDB, PostgreSQL and SQLite always enforced both keys. 1.30 replaces them with
 `api_studio_idx_folder_parent_service (parent_id, service_id, sort_order)` (the children of a folder, or the root
@@ -137,9 +140,24 @@ for each on a fresh schema, every option off and on, on MySQL 8.4 and 9.7, Maria
 
 The statements use the default `api_studio_` prefix. With another `table_prefix`, prefix the tables and the named
 indexes the same way and take the names of the single-column indexes from `doctrine:schema:update --dump-sql`
-(Doctrine derives them from the table name). Run only the statements of the tables you have (`folder` with folders on,
-the history statements with `history.scope: user`). `doctrine:migrations:diff` generates the same change (a `DROP
-INDEX` and a `CREATE INDEX` per table; the test below runs the schema diff of a 1.29 schema too).
+(Doctrine derives them from the table name). Run the `folder` statements with folders on. The history statements
+depend on the index, not on the current scope. Check whether your database has it (a row means yes):
+
+```sql
+-- MySQL / MariaDB
+SHOW INDEX FROM api_studio_request_history WHERE Key_name = 'api_studio_idx_history_endpoint_actor';
+-- PostgreSQL
+SELECT indexname FROM pg_indexes WHERE indexname = 'api_studio_idx_history_endpoint_actor';
+-- SQLite
+SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'api_studio_idx_history_endpoint_actor';
+```
+
+No row: skip the history statements. A row and `history.scope: user`: run them as below. A row and
+`history.scope: endpoint`: run the folder statements if they apply, and for the history only drop the index (see
+[History index left by a scope switch](#history-index-left-by-a-scope-switch)).
+
+With folders on or `history.scope: user`, `doctrine:migrations:diff` generates the same change (a `DROP INDEX` and a
+`CREATE INDEX` per table; the test below runs the schema diff of a 1.29 schema too).
 
 **1. Look for orphan rows** (rows such a server accepted). Run these before and after the change; they must return no
 row:
@@ -190,6 +208,34 @@ DROP INDEX api_studio_idx_history_endpoint_actor;
 CREATE INDEX api_studio_idx_history_actor_endpoint ON api_studio_request_history (executed_by, endpoint_id, executed_at);
 CREATE INDEX IF NOT EXISTS IDX_11E70A9F21AF7E36 ON api_studio_request_history (endpoint_id);
 ```
+
+#### History index left by a scope switch
+
+With `history.scope: endpoint` and the index still there, drop it; nothing replaces it (the per-user index of 1.30 is
+not mapped with this scope). Run this instead of the history statements above.
+
+MySQL / MariaDB:
+
+```sql
+ALTER TABLE api_studio_request_history DROP INDEX api_studio_idx_history_endpoint_actor;
+```
+
+If `SHOW INDEX FROM api_studio_request_history WHERE Key_name = 'IDX_11E70A9F21AF7E36';` lists no row, use instead:
+
+```sql
+ALTER TABLE api_studio_request_history ADD INDEX IDX_11E70A9F21AF7E36 (endpoint_id), DROP INDEX api_studio_idx_history_endpoint_actor;
+```
+
+PostgreSQL / SQLite:
+
+```sql
+DROP INDEX api_studio_idx_history_endpoint_actor;
+CREATE INDEX IF NOT EXISTS IDX_11E70A9F21AF7E36 ON api_studio_request_history (endpoint_id);
+```
+
+The `executed_by` column and `api_studio_idx_history_actor` stay: the personal-data erasure and export still read the
+rows stored with the `user` scope. A schema diff keeps proposing to drop both, as it did before 1.30; leave those
+statements out of your migration unless you no longer need the stored actor ids.
 
 The test `tests/Database/ForeignKeyIndexOrderDdlTest.php` rebuilds the 1.29 indexes, runs these statements and checks
 that the schema diff is empty afterwards and both keys are enforced (MySQL 8.4 and 9.7, MariaDB 11.4, PostgreSQL 16,
