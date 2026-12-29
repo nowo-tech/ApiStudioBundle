@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Fixed (1.30.0, Unreleased)](#fixed-1300-unreleased)
 - [[1.29.0] - 2026-12-16](#1290---2026-12-16)
 - [[1.28.0] - 2026-12-13](#1280---2026-12-13)
 - [[1.27.0] - 2026-12-13](#1270---2026-12-13)
@@ -82,6 +83,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-07-16](#100---2026-07-16)
 
 ## [Unreleased]
+
+### Fixed (1.30.0, Unreleased)
+
+- **Folders and the per-user history: their foreign keys are enforced on MySQL 9.7.** MySQL 9.7 checks foreign keys
+  in the SQL layer (`innodb_native_foreign_keys=OFF`) and skips the child-side check when the first index led by the
+  foreign key column is composite and the row has NULL in a later column of it. The first index led by
+  `folder.service_id` was `idx_folder_service_parent (service_id, parent_id, sort_order)` (a top-level folder could
+  point at a missing service), and with `history.scope: user` the first one led by `request_history.endpoint_id` was
+  `idx_history_endpoint_actor (endpoint_id, executed_by, executed_at)` (a run without an actor could point at a missing
+  endpoint). They are now `idx_folder_parent_service (parent_id, service_id, sort_order)` and
+  `idx_history_actor_endpoint (executed_by, endpoint_id, executed_at)`; the first index led by each foreign key is its
+  single-column one. A new test writes an orphan row for every foreign key of a fresh schema (every option off and on)
+  and expects a refusal, on SQLite and, in the "Databases" CI job, MySQL 8.4, MySQL 9.7 (new service), MariaDB 11.4 and
+  PostgreSQL 16, and checks the server's key order on MySQL / MariaDB. Existing databases: run the statements and the
+  orphan check queries of [UPGRADING › To 1.30.0](UPGRADING.md#to-1300). The history step depends on the index
+  `idx_history_endpoint_actor` existing, not on the current `history.scope`: a host that switched back to `endpoint`
+  still has it and drops it. A second test rebuilds the 1.29 indexes,
+  runs them (and the schema diff) and expects an empty diff and enforced keys on the same five servers.
 
 ## [1.29.0] - 2026-12-16
 
