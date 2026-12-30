@@ -5,6 +5,7 @@
 - [Conflict answers](#conflict-answers)
 - [Write paths](#write-paths)
 - [Seed API and scope mover (1.17)](#seed-api-and-scope-mover-117)
+- [Limit checks (1.26)](#limit-checks-126)
 - [Test cases and collection runs (1.27.0)](#test-cases-and-collection-runs-1270)
 - [Row versions of the edit forms (1.20)](#row-versions-of-the-edit-forms-120)
 - [Tests](#tests)

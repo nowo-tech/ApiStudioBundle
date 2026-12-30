@@ -8,6 +8,8 @@
 - [Application responsibilities](#application-responsibilities)
 - [Bundle responsibilities](#bundle-responsibilities)
 - [Browser scripts and CSP](#browser-scripts-and-csp)
+  - [Sandboxed scripts (1.15, `scripts.mode: sandbox`)](#sandboxed-scripts-115-scriptsmode-sandbox)
+- [Folders (1.14)](#folders-114)
 - [Feature gate and 404 policy (1.16)](#feature-gate-and-404-policy-116)
 - [Workspace scopes (1.17)](#workspace-scopes-117)
 - [Personal data, export and retention (1.24)](#personal-data-export-and-retention-124)

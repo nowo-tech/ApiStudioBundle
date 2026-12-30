@@ -45,6 +45,7 @@ Postman/Apidog-style **API studio** inside Symfony: workspaces, services, enviro
 
 - **FR-BUNDLE-001**: `ApiStudioBundle` + alias `nowo_api_studio`.
 - **FR-CFG-001**: Config: `enabled`, `connection`, `table_prefix`, `environments`, `ui.path`, locale defaults.
+- **FR-DI-001**: `ApiStudioExtension` loads the configuration, prepends the FormKit and UiKit defaults and registers the services of `Resources/config/services.yaml` plus the optional feature services the configuration enables (runner, search, tenancy, scopes, permissions, folders, personal data). `Resources/config/routes.yaml` loads every studio route through `ApiStudioRouteLoader` (route type `nowo_api_studio`).
 - **FR-ORM-001**: Entities workspace → service → endpoint with environments, variables, examples, history.
 - **FR-ORM-002**: Repositories for all entities; table prefix via `TablePrefixSubscriber`.
 - **FR-ORM-003**: New workspaces are seeded with the configured `environments` (`WorkspaceEnvironmentInitializer`); a closed Api Studio entity manager is reset at request start (`EntityManagerRecoverySubscriber`, FrankenPHP worker safety).
