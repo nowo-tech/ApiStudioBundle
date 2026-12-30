@@ -185,7 +185,8 @@ final class WorkspaceScopeTest extends WebTestCase
         yield 'trailing space' => ['alpha%20'];
         yield 'trailing newline' => ['alpha%0A'];
         yield 'accented' => ['alph%C3%A1'];
-        yield 'dots' => ['..'];
+        // Encoded: since Symfony 7.4.28 / 8.1.16 / 8.2.3 the test client resolves a plain ".." like a browser does.
+        yield 'dots' => ['%2E%2E'];
     }
 
     /**
