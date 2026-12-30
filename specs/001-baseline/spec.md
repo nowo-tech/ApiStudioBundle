@@ -5,7 +5,8 @@
 
 **Package**: `nowo-tech/api-studio-bundle`  
 **Configuration root**: `nowo_api_studio`  
-**Code inventory**: [`code-inventory.md`](code-inventory.md)
+**Code inventory**: [`code-inventory.md`](code-inventory.md)  
+**Integrator specification**: [`docs/SPEC-DRIVEN-DEVELOPMENT.md`](../../docs/SPEC-DRIVEN-DEVELOPMENT.md) (integrator docs: [installation](../../docs/INSTALLATION.md), [configuration](../../docs/CONFIGURATION.md), [usage](../../docs/USAGE.md))
 
 ---
 
@@ -154,6 +155,21 @@ Areas introduced by releases after the baseline review; each requirement names t
   target when a run-check listener is wired (generic refusal, code `run_target_missing`, a `warning` once per run);
   without one it keeps the 1.26 behaviour. A unit test enumerates every sender of `RequestExecutor::execute()` /
   `ScriptRequestSender::send()` and fails when one skips `ApiStudioLimitGuard` (the host application Q1).
+
+## Key entities
+
+- **`ApiWorkspace`**: top-level group of services, environments and endpoints.
+- **`ApiService`** and **`ApiFolder`**: an API inside a workspace and, when `folders.enabled`, the folders of its endpoint tree.
+- **`ApiEndpoint`** (with `ApiEndpointTranslation`): one documented and testable endpoint, with `ApiRequestExample` and `ApiResponseExample` samples.
+- **`ApiEnvironment`** and **`ApiEnvironmentVariable`**: the variable sets used to resolve a request; **`ApiScriptVariable`** holds script variables in sandbox mode.
+- **`ApiRequestHistory`**: log of a request sent from the tester.
+- **`ApiAssertion`**, **`ApiRun`** and **`ApiRunResult`**: declarative assertions and collection runs, mapped only when `runner.enabled`.
+
+## Assumptions
+
+- The host application provides Doctrine ORM and SecurityBundle, and protects the studio routes with its own authentication.
+- The host application decides who may do what (access checker) and, when it uses them, who owns a workspace (tenancy) and which secrets a request may read (secret sources).
+- The target APIs are reachable from the server that runs the studio; the URL validator limits which targets are allowed.
 
 ## Success Criteria
 
