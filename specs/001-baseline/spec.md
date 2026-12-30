@@ -162,7 +162,7 @@ Areas introduced by releases after the baseline review; each requirement names t
 - **`ApiService`** and **`ApiFolder`**: an API inside a workspace and, when `folders.enabled`, the folders of its endpoint tree.
 - **`ApiEndpoint`** (with `ApiEndpointTranslation`): one documented and testable endpoint, with `ApiRequestExample` and `ApiResponseExample` samples.
 - **`ApiEnvironment`** and **`ApiEnvironmentVariable`**: the variable sets used to resolve a request; **`ApiScriptVariable`** holds script variables in sandbox mode.
-- **`ApiRequestHistory`**: log of a request sent from the tester.
+- **`ApiRequestHistory`**: log of a request executed from the tester or by a collection run.
 - **`ApiAssertion`**, **`ApiRun`** and **`ApiRunResult`**: declarative assertions and collection runs, mapped only when `runner.enabled`.
 
 ## Assumptions
