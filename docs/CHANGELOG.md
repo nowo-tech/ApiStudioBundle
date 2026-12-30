@@ -1493,7 +1493,7 @@ Security: empty role lists deny instead of granting everyone; CSRF fails closed 
 - **CSRF fails closed (P2):** with `enabled: true`, `ApiStudioSecurityPass` refuses to compile without
   `security.csrf.token_manager` and `form.type_extension.csrf`, or when `framework.form.csrf_protection` is false.
   Before, `CsrfOnlyType` delete actions and entity forms accepted any POST on such hosts.
-  See [UPGRADING](UPGRADING.md#unreleased).
+  See [UPGRADING](UPGRADING.md#to-180).
 
 [1.8.0]: https://github.com/nowo-tech/ApiStudioBundle/releases/tag/v1.8.0
 
@@ -1504,7 +1504,7 @@ Forms in the bundle views are Symfony Form Types rendered with form_start / chil
 ### Changed
 
 - **Developer tooling (REQ-MAKE-002):** `make release-check` runs the full REQ-MAKE-002 chain in order (ensure-up, co-author and open-PR gates, check-twig-extra, validate-translations, composer-sync, cs-fix, cs-check, rector-dry, phpstan, igor, test-coverage, demo release-check, test-ts). `make check-no-raw-html-form` (`.scripts/check-no-raw-html-form.sh`, REQ-TWIG-005) now runs in the chain.
-- **Views (REQ-TWIG-005):** every form control is a Symfony Form view — delete buttons (`CsrfOnlyType` via `api_studio_csrf_form()`), sidebar filter and service export / import / delete modals (`api_studio_tree_filter_form()`, `api_studio_service_modal_forms()`, `ImportFileFormType`), and the endpoint tester controls (`testerForm` from `EndpointTesterFormFactory`, unmapped client-side fields keeping the script ids). Delete actions validate through the Form (`handleRequest` + `isValid()`). `_delete_confirm.html.twig` now takes `csrf_token_id`; see [UPGRADING](UPGRADING.md#unreleased).
+- **Views (REQ-TWIG-005):** every form control is a Symfony Form view — delete buttons (`CsrfOnlyType` via `api_studio_csrf_form()`), sidebar filter and service export / import / delete modals (`api_studio_tree_filter_form()`, `api_studio_service_modal_forms()`, `ImportFileFormType`), and the endpoint tester controls (`testerForm` from `EndpointTesterFormFactory`, unmapped client-side fields keeping the script ids). Delete actions validate through the Form (`handleRequest` + `isValid()`). `_delete_confirm.html.twig` now takes `csrf_token_id`; see [UPGRADING](UPGRADING.md#to-170).
 
 [1.7.0]: https://github.com/nowo-tech/ApiStudioBundle/releases/tag/v1.7.0
 
