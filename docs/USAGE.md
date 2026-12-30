@@ -45,7 +45,7 @@ Create a workspace per product, client, or team. Each workspace owns:
 ## Header actions (1.23)
 
 By default the create actions ("New workspace", "New service", "New environment", "New endpoint", "New folder") are
-buttons of the page header row. A host that follows the Beacon UI-PATTERNS section 3 (page actions in one menu) sets:
+buttons of the page header row. A host that follows the host application UI-PATTERNS section 3 (page actions in one menu) sets:
 
 ```yaml
 nowo_api_studio:
@@ -819,7 +819,7 @@ that has locked the workspace row first (*New service*, the imports, the seed AP
 transaction too and asks before it writes or removes anything). A refusal rolls the unit back. A refused *New service*
 is never attached to the workspace, so no later flush of the request writes it.
 
-**`serviceCount()` (Beacon Q4).** `ApiServiceCreateCheckEvent::serviceCount()` returns the services the tenant stores now
+**`serviceCount()` (the host application Q4).** `ApiServiceCreateCheckEvent::serviceCount()` returns the services the tenant stores now
 (every scope; without tenancy every service), before this write: compare `serviceCount() + $event->count` with the
 limit. `ApiWorkspaceMoveCheckEvent::serviceCount()` returns the target tenant's (for a tenant move compare
 `serviceCount() + $event->movedServices`; a scope change keeps the tenant). It is lazy (counted on the first call only)
@@ -888,7 +888,7 @@ final class ApiStudioPlanLimits
 ```
 
 A server script run is checked only when the host names its endpoint: **pass a target** on the server runner. Since
-1.27.0 (Beacon Q-AS-1) a run without a target **fails closed** when a listener of `ApiRequestRunCheckEvent` is wired:
+1.27.0 (the host application Q-AS-1) a run without a target **fails closed** when a listener of `ApiRequestRunCheckEvent` is wired:
 every `pm.sendRequest` of the run is refused with the same generic message as a denied check (code
 `run_target_missing`) and the runner logs one `warning` per run (`reason: run_target_missing`). Without such a listener
 (or without an event dispatcher) the run sends unchecked and logs a `notice` once per run, as before. A refused call is

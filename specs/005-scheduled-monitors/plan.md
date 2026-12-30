@@ -41,7 +41,7 @@ running_since IS NULL` (affected rows = 1 → claimed); stale `running_since` ol
 - `Monitor/ApiStudioMonitorResultHandlerInterface` + `MonitorResult` VO (no Doctrine / HTTP types, ARCH-001 rule 3).
 - `Command/MonitorsRunDueCommand`, optional `Scheduler/ApiStudioScheduleProvider`.
 - Compiler pass check for the allow-list when `require_execution_allowlist`.
-- Beacon integration example in USAGE: handler that upserts an UptimeMonitor check and a NotifyKit notification.
+- Host integration example in USAGE: handler that upserts an UptimeMonitor check and a NotifyKit notification.
 
 ## BC analysis
 

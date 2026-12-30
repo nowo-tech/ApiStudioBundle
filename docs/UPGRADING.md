@@ -351,7 +351,7 @@ new table, the assertion and run pages answer 404, the schema is exactly 1.26's)
 composer update nowo-tech/api-studio-bundle
 ```
 
-**Server script runner: fail closed without a target (Beacon Q-AS-1).** If your host listens to
+**Server script runner: fail closed without a target (the host application Q-AS-1).** If your host listens to
 `ApiRequestRunCheckEvent` and runs server scripts through `ApiStudioScriptRunnerInterface` / `ProcessScriptRunner`,
 pass `ScriptRunRequest::$target` (`Script\Runner\ScriptRunTarget`): a run without it now gets every `pm.sendRequest`
 refused (`{error: 'pm.sendRequest: The request was not sent: a limit of the account was reached.', code:

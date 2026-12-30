@@ -480,8 +480,8 @@ Changed in 1.24 (rows above in this file): `Security/ApiStudioHistoryScope.php` 
 | `Service/ApiStudioLimitGuard.php` | Dispatches both checks and throws on a refusal; actor from the signed-in user; `asksChecks()` (1.26) | FR-LIMIT-001 |
 | `Controller/LimitDeniedJsonTrait.php` | JSON 403 `{error, code}` of a refused run (execute, script send request) (1.26) | FR-LIMIT-001 |
 | `Script/Runner/ScriptRunTarget.php` | Endpoint and actor of a server script run, so its `pm.sendRequest` calls are checked (1.26) | FR-LIMIT-001, FR-SCR-005 (spec 003) |
-| `Event/ApiWorkspaceMoveCheckEvent.php` | Vetoable check before a workspace moves to another tenant or scope (tenant move command, scope mover): ids, tenants, scopes, moved services, lazy locked `serviceCount()` (1.26, Beacon Q3) | FR-LIMIT-001 |
-| `Doctrine/TenantServiceCounter.php` | Internal: the lazy `serviceCount()` of the checks, locked per tenant inside the write unit (advisory lock on PostgreSQL, tenant workspace rows then the services of exactly those workspaces elsewhere), tenant filter suspended (1.26, Beacon Q4, audit ZHO-L1) | FR-LIMIT-001, FR-CONCUR-001 |
+| `Event/ApiWorkspaceMoveCheckEvent.php` | Vetoable check before a workspace moves to another tenant or scope (tenant move command, scope mover): ids, tenants, scopes, moved services, lazy locked `serviceCount()` (1.26, the host application Q3) | FR-LIMIT-001 |
+| `Doctrine/TenantServiceCounter.php` | Internal: the lazy `serviceCount()` of the checks, locked per tenant inside the write unit (advisory lock on PostgreSQL, tenant workspace rows then the services of exactly those workspaces elsewhere), tenant filter suspended (1.26, the host application Q4, audit ZHO-L1) | FR-LIMIT-001, FR-CONCUR-001 |
 | `Doctrine/CountingUnitIsolation.php` | Internal: the counting write units open their own transaction at READ COMMITTED on MySQL / MariaDB (no gap locks across tenants; never inside an open transaction, never with a STATEMENT binary log) (1.26, audit ZHO-L1) | FR-LIMIT-001, FR-CONCUR-001 |
 | `Doctrine/ApiStudioWriteUnit.php` | Internal: one transaction for the demo seed and the tenant move, savepoint-aware repair, original failure rethrown (1.26) | FR-LIMIT-001, FR-CONCUR-001 |
 
@@ -530,7 +530,7 @@ Changed in 1.24 (rows above in this file): `Security/ApiStudioHistoryScope.php` 
 | `Service/ExecutionRecorder.php` | Internal: the masked history row and host of one execution, shared by the console and the runner (1.27.0) | FR-TEST-003, FR-CTRL-001 |
 | `Service/RecordedExecution.php` | Internal: what `ExecutionRecorder` stored (history id, host, masked error) (1.27.0) | FR-TEST-003 |
 
-Changed in 1.27.0 (rows above in this file): `Script/Runner/ProcessScriptRunner.php` (fail closed without a target when a run-check listener is wired, Beacon Q-AS-1), `Service/ApiStudioLimitGuard.php` (`hasRunCheckListeners()`), `Controller/ApiExecuteController.php` (assertions in the answer, `ExecutionRecorder`), `Doctrine/TablePrefixSubscriber.php` (runner tables), `Privacy/*` (runs in the erasure and export), `Ui/ApiStudioPageFactory.php` (assertion and run pages, header actions), `Resources/assets/src/api-tester.ts` (assertion lines).
+Changed in 1.27.0 (rows above in this file): `Script/Runner/ProcessScriptRunner.php` (fail closed without a target when a run-check listener is wired, the host application Q-AS-1), `Service/ApiStudioLimitGuard.php` (`hasRunCheckListeners()`), `Controller/ApiExecuteController.php` (assertions in the answer, `ExecutionRecorder`), `Doctrine/TablePrefixSubscriber.php` (runner tables), `Privacy/*` (runs in the erasure and export), `Ui/ApiStudioPageFactory.php` (assertion and run pages, header actions), `Resources/assets/src/api-tester.ts` (assertion lines).
 
 ## Sources added in 1.28.0 and 1.29.0 (evaluation deadline, OpenAPI import without a workspace)
 
@@ -575,7 +575,7 @@ Changed in 1.27.0 (rows above in this file): `Script/Runner/ProcessScriptRunner.
 | Sources added in 1.23 (`logger.ts` listed, runner value objects split one per row) | 1 | 1 |
 | Sources added in 1.24 (GDPR erasure / export, history retention) | 15 | 15 |
 | Sources changed in 1.25 (`_service_action_modals` removed; shell, import and delete dialogs added) | 2 | 2 |
-| Sources added in 1.26 (limit check events, AS-LIMITS-1; move check and tenant counter, Beacon Q3 / Q4; counting unit isolation, audit ZHO-L1) | 11 | 11 |
+| Sources added in 1.26 (limit check events, AS-LIMITS-1; move check and tenant counter, the host application Q3 / Q4; counting unit isolation, audit ZHO-L1) | 11 | 11 |
 | Sources added in 1.27.0 (test cases and collection runs, spec 004) | 40 | 40 |
 | Sources added in 1.28.0 and 1.29.0 (evaluation deadline, import without a workspace) | 7 | 7 |
 | **Total production sources** | **363** | **363** |

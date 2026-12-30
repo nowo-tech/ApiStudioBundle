@@ -2,7 +2,7 @@
 
 **Feature Branch**: `004-test-cases-runner-cli`
 **Created**: 2026-11-16
-**Status**: Implemented in 1.27.0 (scope below; Beacon spec 186 block C §2)
+**Status**: Implemented in 1.27.0 (scope below; host application spec 186 block C §2)
 **Target version**: 1.27.0 (minor, additive; originally planned for 1.16.0)
 **Roadmap item**: 3 of 10
 **Depends on**: 002 (folders), 003 (server-side runner for scripts; declarative assertions do not need it)
@@ -92,7 +92,7 @@ newman and exits non-zero on failures. `api-studio:run` is an alias.
 
 ## Delivered in 1.27.0
 
-Built as briefed by Beacon (block C §2, Q1 / Q3 / Q-AS-1); differences from the draft above:
+Built as briefed by the host application (block C §2, Q1 / Q3 / Q-AS-1); differences from the draft above:
 
 - Assertions belong to endpoints only (not to request examples). JSONPath, XPath and JSON Schema use the bundle's own
   bounded evaluators (no new dependency: `opis/json-schema` / `softcreatr/jsonpath` are not used); JSON Schema is a

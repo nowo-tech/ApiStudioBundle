@@ -60,7 +60,7 @@ output is a draft the user accepts. Off unless the host wires a provider.
 - **Q-B1**: WS relay transport (Mercure vs. streamed response vs. separate worker).
 - **Q-B2**: gRPC client stack.
 - **Q-B3**: OpenAPI editor build vs. embed.
-- **Q-B5**: AI provider port shape shared with other bundles (Beacon).
+- **Q-B5**: AI provider port shape shared with other bundles (host application).
 
 ## Success Criteria
 

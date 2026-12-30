@@ -126,7 +126,7 @@ Areas introduced by releases after the baseline review; each requirement names t
   before anything is written or removed, by `nowo:api-studio:seed-demo`. Its lazy `serviceCount()` counts the tenant's
   services (every scope) locked per tenant until the write commits (advisory lock on PostgreSQL, tenant workspace rows
   + locking read of their services elsewhere; on MySQL / MariaDB the bundle's own write units run at READ COMMITTED, so
-  no gap lock makes another tenant's insert wait, audit ZHO-L1), so racing creates never exceed a limit (Beacon Q4). `ApiWorkspaceMoveCheckEvent` (Beacon
+  no gap lock makes another tenant's insert wait, audit ZHO-L1), so racing creates never exceed a limit (the host application Q4). `ApiWorkspaceMoveCheckEvent` (the host application
   Q3) is asked by `tenant:move` and `WorkspaceScopeMover` inside the move's write unit, row locked, before anything
   moves (source / target tenant and scope, moved services, actor, source, target `serviceCount()`); a refusal moves
   nothing (the command fails with the reason, the mover throws `ApiStudioLimitDeniedException`). And `ApiRequestRunCheckEvent` before every request
@@ -136,7 +136,7 @@ Areas introduced by releases after the baseline review; each requirement names t
   `ApiStudioLimitDeniedException`, the server runner does not throw: it hands the script `{error: 'pm.sendRequest: …'}`.
   A refused New service is never attached to the workspace (no later flush writes it). A server run without a target is
   not checked (a `notice` once per run). Moves are not creates (they ask the move check only).
-  A refused workspace import is a 422 page with the error flash, no redirect (Beacon Q1). Ids and scalars only. No listener: no limit. Audit ZHM folded.
+  A refused workspace import is a 422 page with the error flash, no redirect (the host application Q1). Ids and scalars only. No listener: no limit. Audit ZHM folded.
 
 ### Requirements added in 1.27.0 (test cases and collection runs, spec 004)
 
@@ -150,10 +150,10 @@ Areas introduced by releases after the baseline review; each requirement names t
   anything is sent; JSON and JUnit reports; `nowo:api-studio:run` (exact tenant / scope, `--as` checked by the host
   permission checker, exit codes 0 / 1 / 2); `nowo:api-studio:runs:purge` (`runner.retention_days`);
   `ApiRunCompletedEvent` (ids and counts). GDPR: runs anonymised by the erasure, listed by the export.
-- **FR-LIMIT-001** (1.27.0 amendment, Beacon Q-AS-1) The server runner refuses `pm.sendRequest` of a run without a
+- **FR-LIMIT-001** (1.27.0 amendment, the host application Q-AS-1) The server runner refuses `pm.sendRequest` of a run without a
   target when a run-check listener is wired (generic refusal, code `run_target_missing`, a `warning` once per run);
   without one it keeps the 1.26 behaviour. A unit test enumerates every sender of `RequestExecutor::execute()` /
-  `ScriptRequestSender::send()` and fails when one skips `ApiStudioLimitGuard` (Beacon Q1).
+  `ScriptRequestSender::send()` and fails when one skips `ApiStudioLimitGuard` (the host application Q1).
 
 ## Success Criteria
 
