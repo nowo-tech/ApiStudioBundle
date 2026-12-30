@@ -4,8 +4,8 @@
 **Created**: 2026-11-26
 **Status**: Implemented (1.24.0, pending review)
 **Target version**: 1.24.0 (minor, no BC break)
-**Input**: Beacon map 2026-11-26, worklist item 1 (REQ-DATA parity: every eraser has an export). Request history
-stores who ran each request (`executed_by`, Beacon uses `history.scope: user`) and the request / response bodies;
+**Input**: the host application map 2026-11-26, worklist item 1 (REQ-DATA parity: every eraser has an export). Request history
+stores who ran each request (`executed_by`, the host application uses `history.scope: user`) and the request / response bodies;
 folders store `createdBy`. There was no eraser, no export and no retention.
 
 **Owner decisions (2026-11-26, Q1-3)**: the export holds metadata only (method, URL with query secrets masked, status,

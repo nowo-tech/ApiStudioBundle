@@ -4,7 +4,7 @@
 **Created**: 2026-11-16
 **Status**: Draft
 **Target version**: 1.14.0 (minor, opt-in, no BC break)
-**Roadmap item**: 1 of 10 (owner-approved roadmap, 2026-11-16, relayed by Beacon)
+**Roadmap item**: 1 of 10 (owner-approved roadmap, 2026-11-16, relayed by the host application)
 **Input**: "Nested folders: `ApiFolder` with parent, sortOrder and a configurable max depth. Tree UI with drag & drop.
 Auth and headers inherited from the folder. Postman/OpenAPI import keeps folders and tags (plus Postman scripts and
 auth). A folder-level sharing hook for hosts."
@@ -115,7 +115,7 @@ document with tags; export it again.
 A host decides per folder who may view or edit it (for example share `Partners/` with an external team), on top of the
 workspace permissions.
 
-**Why this priority**: Beacon needs per-area sharing inside a workspace; without a hook it must split workspaces.
+**Why this priority**: the host application needs per-area sharing inside a workspace; without a hook it must split workspaces.
 
 **Independent Test**: a host checker denies `workspace.view` on folder F for user U: U does not see F (or anything
 below) in the tree, its endpoints answer 404, and runs / edits inside answer 404.
